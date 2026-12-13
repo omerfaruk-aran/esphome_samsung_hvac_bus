@@ -94,6 +94,7 @@ CONF_DEVICE_WATER_HEATER_MODE = "water_heater_mode"
 CONF_DEVICE_CLIMATE = "climate"
 CONF_DEVICE_ROOM_HUMIDITY = "room_humidity"
 CONF_DEVICE_CUSTOM = "custom_sensor"
+CONF_DEVICE_CUSTOM_SWITCH = "custom_switch"
 CONF_DEVICE_CUSTOM_MESSAGE = "message"
 CONF_DEVICE_CUSTOM_RAW_FILTERS = "raw_filters"
 CONF_DEVICE_CUSTOM_TYPE = "type"
@@ -199,6 +200,12 @@ CUSTOM_BINARY_SENSOR_SCHEMA = binary_sensor.binary_sensor_schema().extend(
 CUSTOM_SENSOR_SCHEMA = cv.Any(
     CUSTOM_NUMERIC_SENSOR_SCHEMA,
     CUSTOM_BINARY_SENSOR_SCHEMA,
+)
+
+CUSTOM_SWITCH_SCHEMA = switch.switch_schema(Samsung_AC_Switch).extend(
+    {
+        cv.Required(CONF_DEVICE_CUSTOM_MESSAGE): cv.hex_int,
+    }
 )
 
 def custom_sensor_schema(
@@ -361,6 +368,9 @@ DEVICE_SCHEMA = cv.Schema(
         cv.Optional(CONF_MAP_AUTO_TO_HEAT_COOL, default=False): cv.boolean,
         cv.Optional(CONF_DEVICE_CUSTOM, default=[]): cv.ensure_list(
             CUSTOM_SENSOR_SCHEMA
+        ),
+        cv.Optional(CONF_DEVICE_CUSTOM_SWITCH, default=[]): cv.ensure_list(
+            CUSTOM_SWITCH_SCHEMA
         ),
         # keep CUSTOM_SENSOR_KEYS in sync with these
         cv.Optional(CONF_DEVICE_WATER_TEMPERATURE): temperature_sensor_schema(0x4237),
@@ -734,6 +744,15 @@ async def to_code(config):
                             cust_sens[CONF_DEVICE_CUSTOM_MESSAGE], sens
                         )
                     )
+
+        if CONF_DEVICE_CUSTOM_SWITCH in device:
+            for cust_sw in device[CONF_DEVICE_CUSTOM_SWITCH]:
+                sw = await switch.new_switch(cust_sw)
+                cg.add(
+                    var_dev.add_custom_switch(
+                        cust_sw[CONF_DEVICE_CUSTOM_MESSAGE], sw
+                    )
+                )
 
         for key in CUSTOM_SENSOR_KEYS:
             if key in device:

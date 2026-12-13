@@ -188,6 +188,7 @@ namespace esphome
       Samsung_AC_Climate *climate{nullptr};
       std::map<uint16_t, sensor::Sensor *> custom_sensor_map;
       std::map<uint16_t, binary_sensor::BinarySensor *> custom_binary_sensor_map;
+      std::map<uint16_t, Samsung_AC_Switch *> custom_switch_map;
       float room_temperature_offset{0};
 
       template <typename SwingType>
@@ -264,6 +265,12 @@ namespace esphome
         {
           binary_it->second->publish_state(value != 0);
         }
+
+        auto switch_it = custom_switch_map.find(message_number);
+        if (switch_it != custom_switch_map.end())
+        {
+          switch_it->second->publish_state(value != 0);
+        }
       }
 
       void set_room_temperature_sensor(sensor::Sensor *sensor)
@@ -290,6 +297,18 @@ namespace esphome
       void add_custom_binary_sensor(int message_number, binary_sensor::BinarySensor *sensor)
       {
         custom_binary_sensor_map[(uint16_t)message_number] = sensor;
+      }
+
+      void add_custom_switch(int message_number, Samsung_AC_Switch *switch_)
+      {
+        uint16_t msg = (uint16_t)message_number;
+        custom_switch_map[msg] = switch_;
+        switch_->write_state_ = [this, msg](bool value)
+        {
+          ProtocolRequest request;
+          request.custom_enums[msg] = value ? 1 : 0;
+          publish_request(request);
+        };
       }
 
       void set_power_switch(Samsung_AC_Switch *switch_)
