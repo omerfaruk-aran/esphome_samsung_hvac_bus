@@ -120,6 +120,93 @@ namespace esphome
             return address.size() != 2;
         }
 
+        bool is_custom_switch_message(uint16_t message)
+        {
+            // Bits 9 and 10 encode the NASA message type; only Enum is valid.
+            if (message == 0 || (message & 0x0600) != 0)
+                return false;
+            // Keep dedicated controls and known states out of the generic switch path.
+            // Keep in sync with CUSTOM_SWITCH_RESERVED_MESSAGES in __init__.py.
+            switch (message)
+            {
+            case 0x4000:
+            case 0x4001:
+            case 0x4002:
+            case 0x4006:
+            case 0x4007:
+            case 0x4011:
+            case 0x4016:
+            case 0x4025:
+            case 0x4027:
+            case 0x4028:
+            case 0x402E:
+            case 0x4038:
+            case 0x4046:
+            case 0x4048:
+            case 0x4060:
+            case 0x4065:
+            case 0x4066:
+            case 0x407E:
+            case 0x4111:
+            case 0x8001:
+            case 0x8003:
+                return false;
+            default:
+                return true;
+            }
+        }
+
+        Action calc_action(bool power, Mode mode, optional<bool> thermo, optional<bool> defrost,
+                           optional<int> mode_real, bool defrosting_action)
+        {
+            if (!power)
+                return Action::Off;
+            if (mode == Mode::Fan)
+                return Action::Fan;
+            // CLIMATE_ACTION_DEFROSTING makes the climate entity "unknown" in Home Assistant versions
+            // without home-assistant/core#189776, so it is opt-in (defrosting_action) and idle otherwise.
+            if (defrost.value_or(false))
+                return defrosting_action ? Action::Defrosting : Action::Idle;
+
+            if (mode == Mode::Auto)
+            {
+                int real = mode_real.value_or(-1);
+                // Auto fan does not demand heating/cooling, so it doesn't depend on the thermo state
+                if (real == 3 || real == 13)
+                    return Action::Fan;
+                if (!thermo.value_or(false))
+                    return Action::Idle;
+                switch (real)
+                {
+                case 1:
+                case 11:
+                    return Action::Cooling;
+                case 2:
+                case 12:
+                    return Action::Drying;
+                case 4:
+                case 14:
+                    return Action::Heating;
+                default:
+                    return Action::Idle;
+                }
+            }
+
+            if (!thermo.value_or(false))
+                return Action::Idle;
+            switch (mode)
+            {
+            case Mode::Heat:
+                return Action::Heating;
+            case Mode::Cool:
+                return Action::Cooling;
+            case Mode::Dry:
+                return Action::Drying;
+            default:
+                return Action::Idle;
+            }
+        }
+
         AddressType get_address_type(const std::string &address)
         {
             if (address == "c8" || address.rfind("10.", 0) == 0)

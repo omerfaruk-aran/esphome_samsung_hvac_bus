@@ -1,3 +1,5 @@
+import re
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import (
@@ -49,6 +51,7 @@ Samsung_AC = samsung_ac.class_("Samsung_AC", cg.PollingComponent, uart.UARTDevic
 Samsung_AC_Device = samsung_ac.class_("Samsung_AC_Device")
 Samsung_AC_Button = samsung_ac.class_("Samsung_AC_Button", button.Button)
 Samsung_AC_Switch = samsung_ac.class_("Samsung_AC_Switch", switch.Switch)
+Samsung_AC_Custom_Switch = samsung_ac.class_("Samsung_AC_Custom_Switch", switch.Switch)
 Samsung_AC_Display_Light_Switch = samsung_ac.class_(
     "Samsung_AC_Display_Light_Switch", switch.Switch
 )
@@ -122,6 +125,8 @@ CONF_CAPABILITIES_HORIZONTAL_SWING = "horizontal_swing"
 CONF_CAPABILITIES_VERTICAL_SWING = "vertical_swing"
 CONF_CAPABILITIES_TURBO_MODE = "turbo_mode"
 CONF_CAPABILITIES_FAN_MODE_MEDIUM = "fan_mode_medium"
+CONF_CAPABILITIES_HVAC_ACTION = "hvac_action"
+CONF_CAPABILITIES_DEFROSTING_ACTION = "defrosting_action"
 
 CONF_PRESETS = "presets"
 CONF_PRESET_NAME = "name"
@@ -164,6 +169,8 @@ CAPABILITIES_SCHEMA = cv.Schema(
         cv.Optional(CONF_CAPABILITIES_VERTICAL_SWING, default=False): cv.boolean,
         cv.Optional(CONF_CAPABILITIES_TURBO_MODE, default=True): cv.boolean,
         cv.Optional(CONF_CAPABILITIES_FAN_MODE_MEDIUM, default=False): cv.boolean,
+        cv.Optional(CONF_CAPABILITIES_HVAC_ACTION, default=False): cv.boolean,
+        cv.Optional(CONF_CAPABILITIES_DEFROSTING_ACTION, default=False): cv.boolean,
         cv.Optional(CONF_PRESETS): cv.Schema(
             dict(
                 [
@@ -202,11 +209,41 @@ CUSTOM_SENSOR_SCHEMA = cv.Any(
     CUSTOM_BINARY_SENSOR_SCHEMA,
 )
 
-CUSTOM_SWITCH_SCHEMA = switch.switch_schema(Samsung_AC_Switch).extend(
-    {
-        cv.Required(CONF_DEVICE_CUSTOM_MESSAGE): cv.hex_int,
-    }
+# These message numbers already have a dedicated control or state mapping.
+# Keep this in sync with is_custom_switch_message() in protocol.cpp.
+CUSTOM_SWITCH_RESERVED_MESSAGES = {
+    0x4000, 0x4001, 0x4002, 0x4006, 0x4007, 0x4011, 0x4016,
+    0x4025, 0x4027, 0x4028, 0x402E, 0x4038, 0x4046, 0x4048,
+    0x4060, 0x4065, 0x4066, 0x407E, 0x4111, 0x8001, 0x8003,
+}
+
+
+def validate_custom_switch_message(value):
+    if isinstance(value, bool):
+        raise cv.Invalid("custom_switch message must be a NASA Enum message number")
+    message = cv.hex_int(value)
+    if not 1 <= message <= 0xFFFF or message & 0x0600:
+        raise cv.Invalid("custom_switch message must be a 16-bit NASA Enum (not a Variable or Structure)")
+    if message in CUSTOM_SWITCH_RESERVED_MESSAGES:
+        raise cv.Invalid("custom_switch message conflicts with a built-in Samsung control or state")
+    return message
+
+
+def validate_custom_switch(config):
+    if config["restore_mode"] != "DISABLED":
+        raise cv.Invalid("custom_switch requires restore_mode: DISABLED")
+    return config
+
+
+CUSTOM_SWITCH_SCHEMA = cv.All(
+    switch.switch_schema(
+        Samsung_AC_Custom_Switch,
+        block_inverted=True,
+        default_restore_mode="DISABLED",
+    ).extend({cv.Required(CONF_DEVICE_CUSTOM_MESSAGE): validate_custom_switch_message}),
+    validate_custom_switch,
 )
+
 
 def custom_sensor_schema(
     message: int,
@@ -273,8 +310,6 @@ def error_code_sensor_schema(message: int):
 
 def validate_device(config):
     if CONF_DEVICE_DISPLAY_LIGHT in config:
-        import re
-
         if not re.fullmatch(r"20\.[0-9a-fA-F]{2}\.[0-9a-fA-F]{2}", config[CONF_DEVICE_ADDRESS]):
             raise cv.Invalid("display_light is only supported for NASA indoor devices (20.cc.aa)")
         config[CONF_DEVICE_ADDRESS] = config[CONF_DEVICE_ADDRESS].lower()
@@ -282,6 +317,24 @@ def validate_device(config):
         raise cv.Invalid("filter_reset is only supported for NASA devices")
     if CONF_DEVICE_SILENCE_MODE in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
         raise cv.Invalid("silence_mode is only supported for NASA devices")
+    switches = config.get(CONF_DEVICE_CUSTOM_SWITCH, [])
+    if switches:
+        address = config[CONF_DEVICE_ADDRESS].lower()
+        # Only individually addressed NASA devices, never an entire bus/group.
+        if not re.fullmatch(r"(?:[0-9a-f]{2}\.){2}[0-9a-f]{2}", address):
+            raise cv.Invalid("custom_switch is only supported for NASA unicast devices")
+        klass, channel, unit = (int(part, 16) for part in address.split("."))
+        if klass not in (0x10, 0x11, 0x20, 0x30, 0x35, 0x38, 0x40, 0x50, 0x58,
+                         0x59, 0x5A, 0x5B, 0x60, 0x62, 0x65, 0x6A) or 0xFF in (channel, unit):
+            raise cv.Invalid("custom_switch is only supported for NASA unicast devices")
+        config[CONF_DEVICE_ADDRESS] = address
+        seen = set()
+        for index, entry in enumerate(switches):
+            message = entry[CONF_DEVICE_CUSTOM_MESSAGE]
+            if message in seen:
+                raise cv.Invalid("duplicate custom_switch message for this device",
+                                 path=[CONF_DEVICE_CUSTOM_SWITCH, index, CONF_DEVICE_CUSTOM_MESSAGE])
+            seen.add(message)
     for key in NASA_BINARY_SENSORS:
         if key in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
             raise cv.Invalid(f"{key} is only supported for NASA devices")
@@ -487,6 +540,20 @@ CONFIG_SCHEMA = (
 )
 
 
+def validate_custom_switch_devices(config):
+    # Repeated device entries would otherwise replace each other in the address map.
+    devices = config[CONF_DEVICES]
+    addresses = [device[CONF_DEVICE_ADDRESS].lower() for device in devices]
+    for index, device in enumerate(devices):
+        if device.get(CONF_DEVICE_CUSTOM_SWITCH) and addresses.count(addresses[index]) > 1:
+            raise cv.Invalid("custom_switch requires a unique device address",
+                             path=[CONF_DEVICES, index, CONF_DEVICE_ADDRESS])
+    return config
+
+
+CONFIG_SCHEMA = cv.All(CONFIG_SCHEMA, validate_custom_switch_devices)
+
+
 async def to_code(config):
     # For Debug_MQTT
     if CORE.is_esp8266 or CORE.is_libretiny:
@@ -520,6 +587,18 @@ async def to_code(config):
         cg.add(
             var_dev.set_fan_mode_medium(
                 capabilities.get(CONF_CAPABILITIES_FAN_MODE_MEDIUM, False)
+            )
+        )
+
+        cg.add(
+            var_dev.set_hvac_action(
+                capabilities.get(CONF_CAPABILITIES_HVAC_ACTION, False)
+            )
+        )
+
+        cg.add(
+            var_dev.set_defrosting_action(
+                capabilities.get(CONF_CAPABILITIES_DEFROSTING_ACTION, False)
             )
         )
 
@@ -745,14 +824,9 @@ async def to_code(config):
                         )
                     )
 
-        if CONF_DEVICE_CUSTOM_SWITCH in device:
-            for cust_sw in device[CONF_DEVICE_CUSTOM_SWITCH]:
-                sw = await switch.new_switch(cust_sw)
-                cg.add(
-                    var_dev.add_custom_switch(
-                        cust_sw[CONF_DEVICE_CUSTOM_MESSAGE], sw
-                    )
-                )
+        for custom_switch in device.get(CONF_DEVICE_CUSTOM_SWITCH, []):
+            sw = await switch.new_switch(custom_switch)
+            cg.add(var_dev.add_custom_switch(custom_switch[CONF_DEVICE_CUSTOM_MESSAGE], sw))
 
         for key in CUSTOM_SENSOR_KEYS:
             if key in device:

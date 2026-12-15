@@ -1,5 +1,7 @@
 #pragma once
 
+#include "esphome/core/macros.h"
+#include "esphome/core/version.h"
 #include <set>
 #include <optional>
 #include <algorithm>
@@ -96,6 +98,20 @@ namespace esphome
       }
     };
 
+    class Samsung_AC_Custom_Switch : public switch_::Switch
+    {
+    public:
+      std::function<void(bool)> write_state_;
+
+    protected:
+      void write_state(bool state) override
+      {
+        // Do not publish the requested state. The unit must report it first.
+        if (write_state_)
+          write_state_(state);
+      }
+    };
+
     class Samsung_AC_Display_Light_Switch : public switch_::Switch
     {
     public:
@@ -188,7 +204,7 @@ namespace esphome
       Samsung_AC_Climate *climate{nullptr};
       std::map<uint16_t, sensor::Sensor *> custom_sensor_map;
       std::map<uint16_t, binary_sensor::BinarySensor *> custom_binary_sensor_map;
-      std::map<uint16_t, Samsung_AC_Switch *> custom_switch_map;
+      std::map<uint16_t, Samsung_AC_Custom_Switch *> custom_switch_map;
       float room_temperature_offset{0};
 
       template <typename SwingType>
@@ -265,12 +281,6 @@ namespace esphome
         {
           binary_it->second->publish_state(value != 0);
         }
-
-        auto switch_it = custom_switch_map.find(message_number);
-        if (switch_it != custom_switch_map.end())
-        {
-          switch_it->second->publish_state(value != 0);
-        }
       }
 
       void set_room_temperature_sensor(sensor::Sensor *sensor)
@@ -299,16 +309,24 @@ namespace esphome
         custom_binary_sensor_map[(uint16_t)message_number] = sensor;
       }
 
-      void add_custom_switch(int message_number, Samsung_AC_Switch *switch_)
+      void add_custom_switch(uint16_t message_number, Samsung_AC_Custom_Switch *switch_)
       {
-        uint16_t msg = (uint16_t)message_number;
-        custom_switch_map[msg] = switch_;
-        switch_->write_state_ = [this, msg](bool value)
+        if (!is_nasa_address(address) || !is_custom_switch_message(message_number) ||
+            !custom_switch_map.emplace(message_number, switch_).second)
+          return;
+        switch_->write_state_ = [this, message_number](bool value)
         {
           ProtocolRequest request;
-          request.custom_enums[msg] = value ? 1 : 0;
+          request.custom_enums[message_number] = value;
           publish_request(request);
         };
+      }
+
+      void update_custom_switch(uint16_t message_number, bool value)
+      {
+        auto it = custom_switch_map.find(message_number);
+        if (it != custom_switch_map.end())
+          it->second->publish_state(value);
       }
 
       void set_power_switch(Samsung_AC_Switch *switch_)
@@ -483,6 +501,33 @@ namespace esphome
       optional<Mode> _cur_mode;
       optional<WaterHeaterMode> _cur_water_heater_mode;
 
+      void update_thermo_state(bool value)
+      {
+        if (_cur_thermo.has_value() && _cur_thermo.value() == value)
+          return;
+        _cur_thermo = value;
+        if (climate != nullptr)
+          calc_and_publish_mode();
+      }
+
+      void update_defrost_state(bool value)
+      {
+        if (_cur_defrost.has_value() && _cur_defrost.value() == value)
+          return;
+        _cur_defrost = value;
+        if (climate != nullptr)
+          calc_and_publish_mode();
+      }
+
+      void update_operation_mode_real(int value)
+      {
+        if (_cur_mode_real.has_value() && _cur_mode_real.value() == value)
+          return;
+        _cur_mode_real = value;
+        if (climate != nullptr)
+          calc_and_publish_mode();
+      }
+
       void update_power(bool value)
       {
         _cur_power = value;
@@ -612,6 +657,16 @@ namespace esphome
       void set_supports_turbo_mode(bool value)
       {
         supports_turbo_mode_ = value;
+      }
+
+      void set_hvac_action(bool value)
+      {
+        hvac_action_ = value;
+      }
+
+      void set_defrosting_action(bool value)
+      {
+        defrosting_action_ = value;
       }
 
       void set_fan_mode_medium(bool value)
@@ -830,6 +885,8 @@ namespace esphome
       bool supports_fan_modes_{true};
       bool supports_turbo_mode_{true};
       bool fan_mode_medium_{false};
+      bool hvac_action_{false};
+      bool defrosting_action_{false};
       bool map_auto_to_heat_cool_{false};
 
       bool supports_horizontal_swing_{false};
@@ -865,7 +922,50 @@ namespace esphome
           }
         }
 
+        if (supports_action())
+          climate->action = calc_action();
+
         climate->publish_state();
+      }
+
+    public:
+      // hvac_action is opt-in and only reported for NASA units, which send the thermo state (0x4028)
+      bool supports_action()
+      {
+        return hvac_action_ && is_nasa_address(address);
+      }
+
+    protected:
+      optional<bool> _cur_thermo;
+      optional<bool> _cur_defrost;
+      optional<int> _cur_mode_real;
+
+      climate::ClimateAction calc_action()
+      {
+        switch (samsung_ac::calc_action(_cur_power.value(), _cur_mode.value(), _cur_thermo, _cur_defrost,
+                                        _cur_mode_real, defrosting_action_))
+        {
+        case Action::Heating:
+          return climate::CLIMATE_ACTION_HEATING;
+        case Action::Cooling:
+          return climate::CLIMATE_ACTION_COOLING;
+        case Action::Drying:
+          return climate::CLIMATE_ACTION_DRYING;
+        case Action::Fan:
+          return climate::CLIMATE_ACTION_FAN;
+        case Action::Idle:
+          return climate::CLIMATE_ACTION_IDLE;
+        case Action::Defrosting:
+#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 3, 0)
+          return climate::CLIMATE_ACTION_DEFROSTING;
+#else
+          // CLIMATE_ACTION_DEFROSTING was added in ESPHome 2026.3.0; report idle like defrosting_action: false
+          return climate::CLIMATE_ACTION_IDLE;
+#endif
+        case Action::Off:
+        default:
+          return climate::CLIMATE_ACTION_OFF;
+        }
       }
     };
   } // namespace samsung_ac

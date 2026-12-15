@@ -541,10 +541,10 @@ namespace esphome
                     });
                 }
 
-                if (!(request.mode || request.power || request.waterheatermode || request.water_heater_power || !request.custom_enums.empty() ||
+                if (!(request.mode || request.power || request.waterheatermode || request.water_heater_power ||
                       request.automatic_cleaning || request.silence_mode || request.filter_reset || request.target_temp ||
                       request.water_outlet_target || request.target_water_temp || request.fan_mode || request.alt_mode ||
-                      request.swing_mode))
+                      request.swing_mode || !request.custom_enums.empty()))
                     continue;
 
                 Packet packet = Packet::createa_partial(da, DataType::Request);
@@ -594,10 +594,13 @@ namespace esphome
                     waterheaterpower.value = request.water_heater_power.value() ? 1 : 0;
                     packet.messages.push_back(waterheaterpower);
                 }
-                for (const auto &kv : request.custom_enums)
+
+                for (const auto &entry : request.custom_enums)
                 {
-                    MessageSet custom_msg(static_cast<MessageNumber>(kv.first));
-                    custom_msg.value = kv.second;
+                    if (!is_custom_switch_message(entry.first))
+                        continue;
+                    MessageSet custom_msg(static_cast<MessageNumber>(entry.first));
+                    custom_msg.value = entry.second ? 1 : 0;
                     packet.messages.push_back(custom_msg);
                 }
 
@@ -803,8 +806,9 @@ namespace esphome
             if (request.water_heater_power)
                 queued.water_heater_power = request.water_heater_power;
 
-            for (const auto &kv : request.custom_enums)
-                queued.custom_enums[kv.first] = kv.second;
+            for (const auto &entry : request.custom_enums)
+                if (is_custom_switch_message(entry.first))
+                    queued.custom_enums[entry.first] = entry.second;
 
             if (request.target_temp)
                 queued.target_temp = request.target_temp;
@@ -897,7 +901,7 @@ namespace esphome
         {
             if (debug_mqtt_connected())
             {
-                static const std::string topic_prefix = "samsung_ac/nasa/" + source;
+                const std::string topic_prefix = "samsung_ac/nasa/" + source + "/";
                 std::string topic_suffix;
                 std::string payload;
 
@@ -934,7 +938,7 @@ namespace esphome
             {
             case MessageNumber::VAR_in_temp_room_f: // unit = 'Celsius' from XML
             {
-                double temp = (double)message.value / (double)10;
+                double temp = ((int16_t)message.value) / 10.0;
                 LOG_MESSAGE(VAR_in_temp_room_f, temp, source, dest);
                 target->set_room_temperature(source, temp);
                 break;
@@ -981,6 +985,24 @@ namespace esphome
             {
                 LOG_MESSAGE(ENUM_in_silence_mode, (double)message.value, source, dest);
                 target->set_silence_mode(source, message.value != 0);
+                break;
+            }
+            case MessageNumber::ENUM_in_state_thermo:
+            {
+                LOG_MESSAGE(ENUM_in_state_thermo, (double)message.value, source, dest);
+                target->set_thermo_state(source, message.value != 0);
+                break;
+            }
+            case MessageNumber::ENUM_in_state_defrost:
+            {
+                LOG_MESSAGE(ENUM_in_state_defrost, (double)message.value, source, dest);
+                target->set_defrost_state(source, message.value != 0);
+                break;
+            }
+            case MessageNumber::ENUM_in_operation_mode_real:
+            {
+                LOG_MESSAGE(ENUM_in_operation_mode_real, (double)message.value, source, dest);
+                target->set_operation_mode_real(source, (int)message.value);
                 break;
             }
             case MessageNumber::ENUM_in_water_heater_power:
@@ -1254,6 +1276,12 @@ namespace esphome
 
             for (auto &message : packet_.messages)
             {
+                // Requests and ACKs never confirm a custom switch; accept only
+                // binary Enum notifications from the reporting unit.
+                if (message.type == MessageSetType::Enum &&
+                    is_custom_switch_message(static_cast<uint16_t>(message.messageNumber)) &&
+                    (message.value == 0 || message.value == 1))
+                    target->set_custom_switch_state(source, static_cast<uint16_t>(message.messageNumber), message.value == 1);
                 process_messageset(source, dest, message, target);
             }
         }
@@ -1295,10 +1323,6 @@ namespace esphome
             case MessageNumber::ENUM_IN_OPERATION_POWER_ZONE2:
                 LOG_MESSAGE(ENUM_IN_OPERATION_POWER_ZONE2, message.value, source, dest);
                 break;
-            case MessageNumber::ENUM_in_operation_mode_real:
-                LOG_MESSAGE(ENUM_in_operation_mode_real, message.value, source, dest);
-                break;
-
             case MessageNumber::ENUM_in_fan_vent_mode:
                 LOG_MESSAGE(ENUM_in_fan_vent_mode, message.value, source, dest);
                 break;
@@ -1440,9 +1464,7 @@ namespace esphome
             case 0x4023:
             case 0x4024:
             case 0x4027:
-            case 0x4028:
             case 0x402d:
-            case 0x402e:
             case 0x4035:
             case 0x403e:
             case 0x403f:

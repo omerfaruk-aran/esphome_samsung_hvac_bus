@@ -1,3 +1,4 @@
+#include <tuple>
 #include "test_stuff.h"
 #include "../components/samsung_ac/protocol.h"
 #include "../components/samsung_ac/protocol_nasa.h"
@@ -113,9 +114,19 @@ void test_nasa_room_temperature()
     assert(target.last_set_room_temperature_address == "20.00.00");
     assert(abs(target.last_set_room_temperature_value - 18.0f) < 0.01f);
     
-    // Note: VAR_in_temp_room_f is for indoor room temperature, which is never negative in practice
-    // The handler correctly uses: double temp = (double)message.value / (double)10;
-    // No int16_t cast is needed since indoor temps are always positive
+    // Room temperature is a signed 16-bit value in tenths of a degree.
+    // Use raw wire values around zero to cover the unsigned decoding regression.
+    for (const auto &sample : std::vector<std::pair<uint16_t, float>>{
+             {0x0001, 0.1f}, {0x0000, 0.0f}, {0xFFFF, -0.1f},
+             {0xFFFE, -0.2f}, {0xFFF6, -1.0f}, {0xFF9C, -10.0f}})
+    {
+        target = DebugTarget();
+        room_temp_msg.value = sample.first;
+        packet.messages = {room_temp_msg};
+        test_process_data(bytes_to_hex(packet.encode()), target);
+        assert(target.last_set_room_temperature_address == "20.00.00");
+        assert(abs(target.last_set_room_temperature_value - sample.second) < 0.01f);
+    }
 }
 
 void test_nasa_target_temperature()
@@ -1589,6 +1600,132 @@ void test_protocol_detection()
     // Note: protocol_processing stays as NonNASA (it doesn't switch back to NASA)
 }
 
+void test_calc_action()
+{
+    std::cout << "test_calc_action" << std::endl;
+    const auto none_b = std::optional<bool>();
+    const auto none_i = std::optional<int>();
+    auto act = [](bool power, Mode mode, std::optional<bool> thermo, std::optional<bool> defrost,
+                  std::optional<int> real, bool defrosting_action = false)
+    { return calc_action(power, mode, thermo, defrost, real, defrosting_action); };
+
+    // off
+    assert(act(false, Mode::Heat, true, false, 4) == Action::Off);
+    assert(act(false, Mode::Auto, true, true, 14, true) == Action::Off);
+
+    // regular modes follow the thermo state
+    assert(act(true, Mode::Heat, true, false, 4) == Action::Heating);
+    assert(act(true, Mode::Heat, false, false, 4) == Action::Idle);
+    assert(act(true, Mode::Cool, true, false, 1) == Action::Cooling);
+    assert(act(true, Mode::Cool, false, false, 1) == Action::Idle);
+    assert(act(true, Mode::Dry, true, false, 2) == Action::Drying);
+    assert(act(true, Mode::Dry, false, false, 2) == Action::Idle);
+
+    // fan only is always fan, whatever the thermo state
+    assert(act(true, Mode::Fan, false, false, 3) == Action::Fan);
+    assert(act(true, Mode::Fan, true, false, 3) == Action::Fan);
+
+    // auto sub-modes (0x4002): heating/cooling/drying follow the thermo state
+    assert(act(true, Mode::Auto, true, false, 11) == Action::Cooling);
+    assert(act(true, Mode::Auto, false, false, 11) == Action::Idle);
+    assert(act(true, Mode::Auto, true, false, 12) == Action::Drying);
+    assert(act(true, Mode::Auto, false, false, 12) == Action::Idle);
+    assert(act(true, Mode::Auto, true, false, 14) == Action::Heating);
+    assert(act(true, Mode::Auto, false, false, 14) == Action::Idle);
+    // auto fan is fan even with the thermo off
+    assert(act(true, Mode::Auto, false, false, 13) == Action::Fan);
+    assert(act(true, Mode::Auto, true, false, 13) == Action::Fan);
+    // auto with an unknown real mode
+    assert(act(true, Mode::Auto, true, false, none_i) == Action::Idle);
+
+    // defrosting: idle unless defrosting_action is enabled
+    assert(act(true, Mode::Heat, true, true, 4, false) == Action::Idle);
+    assert(act(true, Mode::Heat, true, true, 4, true) == Action::Defrosting);
+    assert(act(true, Mode::Auto, true, true, 14, false) == Action::Idle);
+    assert(act(true, Mode::Auto, true, true, 14, true) == Action::Defrosting);
+    // fan only doesn't report defrosting
+    assert(act(true, Mode::Fan, false, true, 3, true) == Action::Fan);
+
+    // values not received yet (e.g. right after boot)
+    assert(act(true, Mode::Heat, none_b, none_b, none_i) == Action::Idle);
+    assert(act(true, Mode::Heat, true, none_b, none_i) == Action::Heating);
+}
+
+// Custom switches are binary NASA controls, not optimistic state updates.
+void test_nasa_custom_switch()
+{
+    std::cout << "test_nasa_custom_switch" << std::endl;
+    struct Target : DebugTarget
+    {
+        std::vector<std::tuple<std::string, uint16_t, bool>> states;
+        void set_custom_switch_state(const std::string &address, uint16_t message, bool value) override
+        {
+            states.emplace_back(address, message, value);
+        }
+    } target;
+    constexpr uint16_t outing = 0x406d;
+    assert(is_custom_switch_message(outing));
+    for (uint16_t invalid : {0x0000, 0x4201, 0x4411, 0x461e, 0x4000, 0x4016, 0x4028, 0x4048, 0x4060})
+        assert(!is_custom_switch_message(invalid));
+
+    NasaProtocol protocol;
+    ProtocolRequest on;
+    on.custom_enums[outing] = true;
+    on.custom_enums[0x4000] = true; // reserved command
+    on.custom_enums[0x4201] = true; // not an Enum
+    protocol.publish_request(&target, "20.00.00", on);
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 1);
+    auto raw = hex_to_bytes(target.last_publish_data);
+    Packet packet;
+    assert(packet.decode(raw).type == DecodeResultType::Processed);
+    assert(packet.command.dataType == DataType::Request);
+    assert(packet.da.to_string() == "20.00.00");
+    assert(packet.messages.size() == 1);
+    assert((uint16_t)packet.messages[0].messageNumber == outing);
+    assert(packet.messages[0].value == 1);
+    assert(target.states.empty()); // writing cannot publish feedback
+
+    ProtocolRequest off;
+    off.custom_enums[outing] = false;
+    ProtocolRequest other;
+    other.custom_enums[0x406e] = true;
+    other.target_temp = 23;
+    protocol.publish_request(&target, "20.00.00", on);
+    protocol.publish_request(&target, "20.00.00", off);
+    protocol.publish_request(&target, "20.00.00", other);
+    protocol.protocol_update(&target);
+    raw = hex_to_bytes(target.last_publish_data);
+    assert(packet.decode(raw).type == DecodeResultType::Processed);
+    assert(packet.messages.size() == 3);
+    std::map<uint16_t, long> values;
+    for (const auto &message : packet.messages)
+        values[(uint16_t)message.messageNumber] = message.value;
+    assert(values.at(outing) == 0); // last command wins, including false
+    assert(values.at(0x406e) == 1);
+    assert(values.at(0x4201) == 230);
+
+    // Notifications from the unit are the only source of switch state.
+    auto receive = [&](DataType type, const std::string &address, int value)
+    {
+        auto received = Packet::create(Address::get_my_address(), type, (MessageNumber)outing, value);
+        received.sa = Address::parse(address);
+        auto bytes = received.encode();
+        assert(try_decode_nasa_packet(bytes).type == DecodeResultType::Processed);
+        process_nasa_packet(&target);
+    };
+    receive(DataType::Request, "20.00.00", 1);
+    receive(DataType::Ack, "20.00.00", 1);
+    receive(DataType::Response, "20.00.00", 1);
+    receive(DataType::Notification, "20.00.00", 2);
+    assert(target.states.empty());
+    receive(DataType::Notification, "20.00.00", 1);
+    receive(DataType::Notification, "20.00.01", 0);
+    assert(target.states.size() == 2);
+    assert(target.states[0] == std::make_tuple(std::string("20.00.00"), outing, true));
+    assert(target.states[1] == std::make_tuple(std::string("20.00.01"), outing, false));
+}
+
 int main(int argc, char *argv[])
 {
     test_nasa_1();
@@ -1620,6 +1757,8 @@ int main(int argc, char *argv[])
     test_nasa_water_heater_control();
     test_nasa_alt_mode();
     test_nasa_swing_controls();
+    test_calc_action();
+    test_nasa_custom_switch();
     
     // NASA additional temperature sensor tests
     test_nasa_water_outlet_target();
