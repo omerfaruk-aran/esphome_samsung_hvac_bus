@@ -132,6 +132,15 @@ CONF_DEVICE_OUT_OPERATION_ODU_MODE_TEXT = "outdoor_operation_odu_mode"
 CONF_DEVICE_OUT_OPERATION_HEATCOOL_TEXT = "outdoor_operation_heatcool"
 
 
+def validate_wired_controller_sleep(conf):
+    # The wired controller Sleep always makes the unit report 0x4060 = 1
+    if conf.get(CONF_PRESET_WIRED_CONTROLLER, False) and conf[CONF_PRESET_VALUE] != 1:
+        raise cv.Invalid(
+            f"'{CONF_PRESET_VALUE}' must be 1 when '{CONF_PRESET_WIRED_CONTROLLER}' is enabled"
+        )
+    return conf
+
+
 def preset_entry(name: str, value: int, displayName: str):
     extra = {}
     if name == "sleep":
@@ -147,7 +156,8 @@ def preset_entry(name: str, value: int, displayName: str):
                     cv.Optional(CONF_PRESET_NAME, default=displayName): cv.string,
                     cv.Optional(CONF_PRESET_VALUE, default=value): cv.int_,
                     **extra,
-                }
+                },
+                validate_wired_controller_sleep,
             ),
         ),
     )

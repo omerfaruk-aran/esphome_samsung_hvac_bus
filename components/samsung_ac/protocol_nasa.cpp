@@ -819,8 +819,16 @@ namespace esphome
             if (request.alt_mode)
                 queued.alt_mode = request.alt_mode;
 
-            if (request.sleep_wired_controller)
-                queued.sleep_wired_controller = request.sleep_wired_controller;
+            // The last selected preset wins, even before the unit reports the previous one
+            if (request.sleep_wired_controller.has_value() && request.sleep_wired_controller.value())
+            {
+                queued.alt_mode.reset();
+                queued.sleep_wired_controller = true;
+            }
+            else if (request.sleep_wired_controller.has_value())
+                queued.sleep_wired_controller = false;
+            else if (request.alt_mode && queued.sleep_wired_controller.has_value() && queued.sleep_wired_controller.value())
+                queued.sleep_wired_controller.reset();
 
             if (request.swing_mode)
                 queued.swing_mode = request.swing_mode;
