@@ -113,9 +113,19 @@ void test_nasa_room_temperature()
     assert(target.last_set_room_temperature_address == "20.00.00");
     assert(abs(target.last_set_room_temperature_value - 18.0f) < 0.01f);
     
-    // Note: VAR_in_temp_room_f is for indoor room temperature, which is never negative in practice
-    // The handler correctly uses: double temp = (double)message.value / (double)10;
-    // No int16_t cast is needed since indoor temps are always positive
+    // Room temperature is a signed 16-bit value in tenths of a degree.
+    // Use raw wire values around zero to cover the unsigned decoding regression.
+    for (const auto &sample : std::vector<std::pair<uint16_t, float>>{
+             {0x0001, 0.1f}, {0x0000, 0.0f}, {0xFFFF, -0.1f},
+             {0xFFFE, -0.2f}, {0xFFF6, -1.0f}, {0xFF9C, -10.0f}})
+    {
+        target = DebugTarget();
+        room_temp_msg.value = sample.first;
+        packet.messages = {room_temp_msg};
+        test_process_data(bytes_to_hex(packet.encode()), target);
+        assert(target.last_set_room_temperature_address == "20.00.00");
+        assert(abs(target.last_set_room_temperature_value - sample.second) < 0.01f);
+    }
 }
 
 void test_nasa_target_temperature()
