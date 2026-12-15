@@ -925,7 +925,7 @@ namespace esphome
             {
             case MessageNumber::VAR_in_temp_room_f: // unit = 'Celsius' from XML
             {
-                double temp = (double)message.value / (double)10;
+                double temp = ((int16_t)message.value) / 10.0;
                 LOG_MESSAGE(VAR_in_temp_room_f, temp, source, dest);
                 target->set_room_temperature(source, temp);
                 break;
