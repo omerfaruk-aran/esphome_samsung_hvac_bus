@@ -87,8 +87,9 @@ samsung_ac:
   # - hvac_action (default false, NASA only) reports what the unit is doing (heating, cooling, idle...)
   #   based on the thermo state (0x4028). Tested on AC052RNMDKG; please report how it works on yours.
   # - defrosting_action (default false, NASA only, needs hvac_action) reports "defrosting" while the unit
-  #   defrosts; otherwise it is reported as "idle". Only enable it if your Home Assistant maps the
-  #   ESPHome defrosting action (home-assistant/core#189776), or the climate entity becomes unknown.
+  #   defrosts; otherwise it is reported as "idle". Needs ESPHome 2026.3.0 or newer (older versions
+  #   keep reporting "idle") and Home Assistant 2026.11.1 or newer (home-assistant/core#189776);
+  #   with an older Home Assistant the climate entity becomes unknown while defrosting.
   # You can set these globally here, or override per indoor unit under `devices:`
   capabilities:
     fan_modes: true

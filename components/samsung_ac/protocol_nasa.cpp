@@ -1304,10 +1304,6 @@ namespace esphome
             case MessageNumber::ENUM_IN_OPERATION_POWER_ZONE2:
                 LOG_MESSAGE(ENUM_IN_OPERATION_POWER_ZONE2, message.value, source, dest);
                 break;
-            case MessageNumber::ENUM_in_operation_mode_real:
-                LOG_MESSAGE(ENUM_in_operation_mode_real, message.value, source, dest);
-                break;
-
             case MessageNumber::ENUM_in_fan_vent_mode:
                 LOG_MESSAGE(ENUM_in_fan_vent_mode, message.value, source, dest);
                 break;
@@ -1449,9 +1445,7 @@ namespace esphome
             case 0x4023:
             case 0x4024:
             case 0x4027:
-            case 0x4028:
             case 0x402d:
-            case 0x402e:
             case 0x4035:
             case 0x403e:
             case 0x403f:

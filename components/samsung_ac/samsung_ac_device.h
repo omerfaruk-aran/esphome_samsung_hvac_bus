@@ -1,5 +1,7 @@
 #pragma once
 
+#include "esphome/core/macros.h"
+#include "esphome/core/version.h"
 #include <set>
 #include <optional>
 #include <algorithm>
@@ -919,7 +921,12 @@ namespace esphome
         case Action::Idle:
           return climate::CLIMATE_ACTION_IDLE;
         case Action::Defrosting:
+#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 3, 0)
           return climate::CLIMATE_ACTION_DEFROSTING;
+#else
+          // CLIMATE_ACTION_DEFROSTING was added in ESPHome 2026.3.0; report idle like defrosting_action: false
+          return climate::CLIMATE_ACTION_IDLE;
+#endif
         case Action::Off:
         default:
           return climate::CLIMATE_ACTION_OFF;
