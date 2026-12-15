@@ -5,6 +5,7 @@ from pathlib import Path
 import unittest
 
 import esphome.config_validation as cv
+from esphome.core import CORE
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -15,6 +16,10 @@ SPEC.loader.exec_module(COMPONENT)
 
 
 class DisplaySchemaTest(unittest.TestCase):
+    def setUp(self):
+        # ESPHome remembers entity names across validations; each test is a separate config
+        CORE.reset()
+
     def test_absent_remains_absent(self):
         for address in ("00", "20.00.02"):
             config = COMPONENT.DEVICE_SCHEMA({"address": address})
