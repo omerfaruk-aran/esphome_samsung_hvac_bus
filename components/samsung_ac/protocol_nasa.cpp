@@ -543,7 +543,7 @@ namespace esphome
 
                 if (!(request.mode || request.power || request.waterheatermode || request.water_heater_power ||
                       request.automatic_cleaning || request.silence_mode || request.filter_reset || request.target_temp ||
-                      request.water_outlet_target || request.target_water_temp || request.fan_mode || request.alt_mode ||
+                      request.water_outlet_target || request.target_water_temp || request.fan_mode || request.alt_mode || request.sleep_wired_controller ||
                       request.swing_mode))
                     continue;
 
@@ -621,6 +621,13 @@ namespace esphome
                     MessageSet fanmode(MessageNumber::ENUM_in_fan_mode);
                     fanmode.value = fanmode_to_nasa_fanmode(request.fan_mode.value());
                     packet.messages.push_back(fanmode);
+                }
+
+                if (request.sleep_wired_controller)
+                {
+                    MessageSet sleep(MessageNumber::ENUM_in_wired_controller_sleep);
+                    sleep.value = request.sleep_wired_controller.value() ? 1 : 0;
+                    packet.messages.push_back(sleep);
                 }
 
                 if (request.alt_mode)
@@ -811,6 +818,9 @@ namespace esphome
 
             if (request.alt_mode)
                 queued.alt_mode = request.alt_mode;
+
+            if (request.sleep_wired_controller)
+                queued.sleep_wired_controller = request.sleep_wired_controller;
 
             if (request.swing_mode)
                 queued.swing_mode = request.swing_mode;

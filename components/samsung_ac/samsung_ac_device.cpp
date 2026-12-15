@@ -150,6 +150,14 @@ namespace esphome
         ESP_LOGW(TAG, "Unsupported alt_mode %s", name.c_str());
         return;
       }
+      if (device->is_sleep_wired_controller(mode->value))
+      {
+        // Setting 0x4048 makes the unit switch 0x4060 to Sleep and the wired controller show its icon
+        request.sleep_wired_controller = true;
+        return;
+      }
+      if (device->in_sleep_wired_controller())
+        request.sleep_wired_controller = false;
       request.alt_mode = mode->value;
     }
 

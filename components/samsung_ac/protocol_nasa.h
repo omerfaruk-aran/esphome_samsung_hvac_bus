@@ -88,6 +88,7 @@ namespace esphome
             ENUM_in_state_humidity_percent = 0x4038,
 
             ENUM_in_alt_mode = 0x4060,
+            ENUM_in_wired_controller_sleep = 0x4048, // Sleep as set by the wired controller; the unit then sets 0x4060 = 1
             ENUM_in_water_heater_power = 0x4065,
             ENUM_in_water_heater_mode = 0x4066,
 

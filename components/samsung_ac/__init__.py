@@ -126,12 +126,17 @@ CONF_PRESETS = "presets"
 CONF_PRESET_NAME = "name"
 CONF_PRESET_ENABLED = "enabled"
 CONF_PRESET_VALUE = "value"
+CONF_PRESET_WIRED_CONTROLLER = "wired_controller"
 
 CONF_DEVICE_OUT_OPERATION_ODU_MODE_TEXT = "outdoor_operation_odu_mode"
 CONF_DEVICE_OUT_OPERATION_HEATCOOL_TEXT = "outdoor_operation_heatcool"
 
 
 def preset_entry(name: str, value: int, displayName: str):
+    extra = {}
+    if name == "sleep":
+        # NASA only: set Sleep through 0x4048, like the wired controller does
+        extra[cv.Optional(CONF_PRESET_WIRED_CONTROLLER, default=False)] = cv.boolean
     return (
         cv.Optional(name, default=False),
         cv.Any(
@@ -141,6 +146,7 @@ def preset_entry(name: str, value: int, displayName: str):
                     cv.Optional(CONF_PRESET_ENABLED, default=False): cv.boolean,
                     cv.Optional(CONF_PRESET_NAME, default=displayName): cv.string,
                     cv.Optional(CONF_PRESET_VALUE, default=value): cv.int_,
+                    **extra,
                 }
             ),
         ),
@@ -549,6 +555,10 @@ async def to_code(config):
                 none_added = True
                 cg.add(var_dev.add_alt_mode("None", 0))
             cg.add(var_dev.add_alt_mode(preset_name, preset_value))
+            if isinstance(preset_conf, dict) and preset_conf.get(
+                CONF_PRESET_WIRED_CONTROLLER, False
+            ):
+                cg.add(var_dev.set_sleep_wired_controller(preset_value))
             # Match C++ standard presets without folding non-ASCII custom names.
             if not preset_name.isascii() or preset_name.upper() not in climate.CLIMATE_PRESETS:
                 custom_presets.append(preset_name)
