@@ -541,7 +541,7 @@ namespace esphome
                     });
                 }
 
-                if (!(request.mode || request.power || request.waterheatermode || request.water_heater_power ||
+                if (!(request.mode || request.power || request.waterheatermode || request.water_heater_power || !request.custom_enums.empty() ||
                       request.automatic_cleaning || request.silence_mode || request.filter_reset || request.target_temp ||
                       request.water_outlet_target || request.target_water_temp || request.fan_mode || request.alt_mode ||
                       request.swing_mode))
@@ -593,6 +593,12 @@ namespace esphome
                     MessageSet waterheaterpower(MessageNumber::ENUM_in_water_heater_power);
                     waterheaterpower.value = request.water_heater_power.value() ? 1 : 0;
                     packet.messages.push_back(waterheaterpower);
+                }
+                for (const auto &kv : request.custom_enums)
+                {
+                    MessageSet custom_msg(static_cast<MessageNumber>(kv.first));
+                    custom_msg.value = kv.second;
+                    packet.messages.push_back(custom_msg);
                 }
 
                 if (request.target_temp)
@@ -796,6 +802,9 @@ namespace esphome
 
             if (request.water_heater_power)
                 queued.water_heater_power = request.water_heater_power;
+
+            for (const auto &kv : request.custom_enums)
+                queued.custom_enums[kv.first] = kv.second;
 
             if (request.target_temp)
                 queued.target_temp = request.target_temp;
