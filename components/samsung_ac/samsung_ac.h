@@ -257,6 +257,12 @@ namespace esphome
                                  { dev->update_custom_sensor(message_number, value); });
       }
 
+      void set_custom_switch_state(const std::string &address, uint16_t message_number, bool value) override
+      {
+        execute_if_device_exists(address, [message_number, value](Samsung_AC_Device *dev)
+                                 { dev->update_custom_switch(message_number, value); });
+      }
+
       void set_error_code(const std::string address, int value) override
       {
         execute_if_device_exists(address, [value](Samsung_AC_Device *dev)

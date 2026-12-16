@@ -1,3 +1,4 @@
+#include <tuple>
 #include "test_stuff.h"
 #include "../components/samsung_ac/protocol.h"
 #include "../components/samsung_ac/protocol_nasa.h"
@@ -1650,6 +1651,81 @@ void test_calc_action()
     assert(act(true, Mode::Heat, true, none_b, none_i) == Action::Heating);
 }
 
+// Custom switches are binary NASA controls, not optimistic state updates.
+void test_nasa_custom_switch()
+{
+    std::cout << "test_nasa_custom_switch" << std::endl;
+    struct Target : DebugTarget
+    {
+        std::vector<std::tuple<std::string, uint16_t, bool>> states;
+        void set_custom_switch_state(const std::string &address, uint16_t message, bool value) override
+        {
+            states.emplace_back(address, message, value);
+        }
+    } target;
+    constexpr uint16_t outing = 0x406d;
+    assert(is_custom_switch_message(outing));
+    for (uint16_t invalid : {0x0000, 0x4201, 0x4411, 0x461e, 0x4000, 0x4016, 0x4028, 0x4048, 0x4060})
+        assert(!is_custom_switch_message(invalid));
+
+    NasaProtocol protocol;
+    ProtocolRequest on;
+    on.custom_enums[outing] = true;
+    on.custom_enums[0x4000] = true; // reserved command
+    on.custom_enums[0x4201] = true; // not an Enum
+    protocol.publish_request(&target, "20.00.00", on);
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 1);
+    auto raw = hex_to_bytes(target.last_publish_data);
+    Packet packet;
+    assert(packet.decode(raw).type == DecodeResultType::Processed);
+    assert(packet.command.dataType == DataType::Request);
+    assert(packet.da.to_string() == "20.00.00");
+    assert(packet.messages.size() == 1);
+    assert((uint16_t)packet.messages[0].messageNumber == outing);
+    assert(packet.messages[0].value == 1);
+    assert(target.states.empty()); // writing cannot publish feedback
+
+    ProtocolRequest off;
+    off.custom_enums[outing] = false;
+    ProtocolRequest other;
+    other.custom_enums[0x406e] = true;
+    other.target_temp = 23;
+    protocol.publish_request(&target, "20.00.00", on);
+    protocol.publish_request(&target, "20.00.00", off);
+    protocol.publish_request(&target, "20.00.00", other);
+    protocol.protocol_update(&target);
+    raw = hex_to_bytes(target.last_publish_data);
+    assert(packet.decode(raw).type == DecodeResultType::Processed);
+    assert(packet.messages.size() == 3);
+    std::map<uint16_t, long> values;
+    for (const auto &message : packet.messages)
+        values[(uint16_t)message.messageNumber] = message.value;
+    assert(values.at(outing) == 0); // last command wins, including false
+    assert(values.at(0x406e) == 1);
+    assert(values.at(0x4201) == 230);
+
+    // Notifications from the unit are the only source of switch state.
+    auto receive = [&](DataType type, const std::string &address, int value)
+    {
+        auto received = Packet::create(Address::get_my_address(), type, (MessageNumber)outing, value);
+        received.sa = Address::parse(address);
+        auto bytes = received.encode();
+        assert(try_decode_nasa_packet(bytes).type == DecodeResultType::Processed);
+        process_nasa_packet(&target);
+    };
+    receive(DataType::Request, "20.00.00", 1);
+    receive(DataType::Ack, "20.00.00", 1);
+    receive(DataType::Response, "20.00.00", 1);
+    receive(DataType::Notification, "20.00.00", 2);
+    assert(target.states.empty());
+    receive(DataType::Notification, "20.00.00", 1);
+    receive(DataType::Notification, "20.00.01", 0);
+    assert(target.states.size() == 2);
+    assert(target.states[0] == std::make_tuple(std::string("20.00.00"), outing, true));
+    assert(target.states[1] == std::make_tuple(std::string("20.00.01"), outing, false));
+}
+
 int main(int argc, char *argv[])
 {
     test_nasa_1();
@@ -1682,6 +1758,7 @@ int main(int argc, char *argv[])
     test_nasa_alt_mode();
     test_nasa_swing_controls();
     test_calc_action();
+    test_nasa_custom_switch();
     
     // NASA additional temperature sensor tests
     test_nasa_water_outlet_target();

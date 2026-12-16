@@ -235,6 +235,16 @@ samsung_ac:
           device_class: heat
           entity_category: diagnostic
       
+      # Optional NASA-only custom switch: use ONLY a verified writable binary Enum.
+      # ON sends 1, OFF sends 0. The switch updates from the unit's Notification,
+      # not from the command/ACK; if ignored, the last reported state is retained.
+      # No restore-on-boot or inverted modes. Built-in controls and duplicates are rejected.
+      # 0x406d is Outing Mode on the tested EHS heat pump, not a universal AC control.
+      #custom_switch:
+      #  - name: "Heatpump Outing Mode"
+      #    icon: "mdi:bag-suitcase-outline"
+      #    message: 0x406d
+
     - address: "10.00.00" # Outdoor device address as the following components are dependent on an outdoor unit.
       # This sensor captures and monitors specific error codes returned by the HVAC system.
       # When an error occurs, the sensor detects the error code and updates its value accordingly.

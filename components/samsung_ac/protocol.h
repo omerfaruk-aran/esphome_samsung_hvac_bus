@@ -2,6 +2,7 @@
 
 #include <set>
 #include <functional>
+#include <map>
 #include <utility>
 #include "esphome/core/optional.h"
 #include "util.h"
@@ -120,6 +121,7 @@ namespace esphome
             virtual void set_swing_vertical(const std::string address, bool vertical) = 0;
             virtual void set_swing_horizontal(const std::string address, bool horizontal) = 0;
             virtual void set_custom_sensor(const std::string address, uint16_t message_number, float value) = 0;
+            virtual void set_custom_switch_state(const std::string &address, uint16_t message_number, bool value) {}
             virtual void set_error_code(const std::string address, int error_code) = 0;
             virtual void set_outdoor_instantaneous_power(const std::string &address, float value) = 0;
             virtual void set_outdoor_cumulative_energy(const std::string &address, float value) = 0;
@@ -138,6 +140,7 @@ namespace esphome
             optional<bool> silence_mode;
             optional<bool> filter_reset;
             optional<bool> water_heater_power;
+            std::map<uint16_t, bool> custom_enums;
             optional<Mode> mode;
             optional<WaterHeaterMode> waterheatermode;
             optional<float> target_temp;
@@ -171,6 +174,7 @@ namespace esphome
         Protocol *get_protocol(const std::string &address);
 
         bool is_nasa_address(const std::string &address);
+        bool is_custom_switch_message(uint16_t message);
 
         // thermo: 0x4028, defrost: 0x402E, mode_real: 0x4002 (11 auto cool, 12 auto dry, 13 auto fan, 14 auto heat)
         Action calc_action(bool power, Mode mode, optional<bool> thermo, optional<bool> defrost,

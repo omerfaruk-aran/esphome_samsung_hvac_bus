@@ -35,3 +35,6 @@ samsung_ac:
       name: Test1_display_light
       state_valid:
         name: Test1_display_light_state_valid
+    custom_switch:
+      - name: Test1_outing_mode
+        message: 0x406d

@@ -98,6 +98,20 @@ namespace esphome
       }
     };
 
+    class Samsung_AC_Custom_Switch : public switch_::Switch
+    {
+    public:
+      std::function<void(bool)> write_state_;
+
+    protected:
+      void write_state(bool state) override
+      {
+        // Do not publish the requested state. The unit must report it first.
+        if (write_state_)
+          write_state_(state);
+      }
+    };
+
     class Samsung_AC_Display_Light_Switch : public switch_::Switch
     {
     public:
@@ -190,6 +204,7 @@ namespace esphome
       Samsung_AC_Climate *climate{nullptr};
       std::map<uint16_t, sensor::Sensor *> custom_sensor_map;
       std::map<uint16_t, binary_sensor::BinarySensor *> custom_binary_sensor_map;
+      std::map<uint16_t, Samsung_AC_Custom_Switch *> custom_switch_map;
       float room_temperature_offset{0};
 
       template <typename SwingType>
@@ -292,6 +307,26 @@ namespace esphome
       void add_custom_binary_sensor(int message_number, binary_sensor::BinarySensor *sensor)
       {
         custom_binary_sensor_map[(uint16_t)message_number] = sensor;
+      }
+
+      void add_custom_switch(uint16_t message_number, Samsung_AC_Custom_Switch *switch_)
+      {
+        if (!is_nasa_address(address) || !is_custom_switch_message(message_number) ||
+            !custom_switch_map.emplace(message_number, switch_).second)
+          return;
+        switch_->write_state_ = [this, message_number](bool value)
+        {
+          ProtocolRequest request;
+          request.custom_enums[message_number] = value;
+          publish_request(request);
+        };
+      }
+
+      void update_custom_switch(uint16_t message_number, bool value)
+      {
+        auto it = custom_switch_map.find(message_number);
+        if (it != custom_switch_map.end())
+          it->second->publish_state(value);
       }
 
       void set_power_switch(Samsung_AC_Switch *switch_)

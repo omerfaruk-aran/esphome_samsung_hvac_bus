@@ -544,7 +544,7 @@ namespace esphome
                 if (!(request.mode || request.power || request.waterheatermode || request.water_heater_power ||
                       request.automatic_cleaning || request.silence_mode || request.filter_reset || request.target_temp ||
                       request.water_outlet_target || request.target_water_temp || request.fan_mode || request.alt_mode ||
-                      request.swing_mode))
+                      request.swing_mode || !request.custom_enums.empty()))
                     continue;
 
                 Packet packet = Packet::createa_partial(da, DataType::Request);
@@ -593,6 +593,15 @@ namespace esphome
                     MessageSet waterheaterpower(MessageNumber::ENUM_in_water_heater_power);
                     waterheaterpower.value = request.water_heater_power.value() ? 1 : 0;
                     packet.messages.push_back(waterheaterpower);
+                }
+
+                for (const auto &entry : request.custom_enums)
+                {
+                    if (!is_custom_switch_message(entry.first))
+                        continue;
+                    MessageSet custom_msg(static_cast<MessageNumber>(entry.first));
+                    custom_msg.value = entry.second ? 1 : 0;
+                    packet.messages.push_back(custom_msg);
                 }
 
                 if (request.target_temp)
@@ -796,6 +805,10 @@ namespace esphome
 
             if (request.water_heater_power)
                 queued.water_heater_power = request.water_heater_power;
+
+            for (const auto &entry : request.custom_enums)
+                if (is_custom_switch_message(entry.first))
+                    queued.custom_enums[entry.first] = entry.second;
 
             if (request.target_temp)
                 queued.target_temp = request.target_temp;
@@ -1263,6 +1276,12 @@ namespace esphome
 
             for (auto &message : packet_.messages)
             {
+                // Requests and ACKs never confirm a custom switch; accept only
+                // binary Enum notifications from the reporting unit.
+                if (message.type == MessageSetType::Enum &&
+                    is_custom_switch_message(static_cast<uint16_t>(message.messageNumber)) &&
+                    (message.value == 0 || message.value == 1))
+                    target->set_custom_switch_state(source, static_cast<uint16_t>(message.messageNumber), message.value == 1);
                 process_messageset(source, dest, message, target);
             }
         }
