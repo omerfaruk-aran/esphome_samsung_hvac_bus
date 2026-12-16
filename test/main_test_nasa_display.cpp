@@ -440,6 +440,59 @@ static void test_manual_refresh()
     assert(target.all_publish_data.size() == 4);
 }
 
+// The last selected preset wins while the previous one is still queued (wired controller Sleep, 0x4048).
+static int queued_value(const Packet &packet, MessageNumber number)
+{
+    int found = -1;
+    for (const auto &message : packet.messages)
+        if (message.messageNumber == number)
+        {
+            assert(found == -1);
+            found = message.value;
+        }
+    return found;
+}
+
+static Packet send_presets(vector<ProtocolRequest> requests)
+{
+    NasaProtocol protocol;
+    DisplayTarget target;
+    for (auto &request : requests)
+        protocol.publish_request(&target, "20.00.02", request);
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 1);
+    return target.last_packet();
+}
+
+static void test_wired_sleep_quick_transitions()
+{
+    ProtocolRequest sleep, quiet, leave_sleep;
+    sleep.sleep_wired_controller = true;
+    quiet.alt_mode = 2;
+    leave_sleep.sleep_wired_controller = false; // Unit already in Sleep
+    leave_sleep.alt_mode = 2;
+
+    // Sleep, then Quiet before the unit reports Sleep: only Quiet is sent
+    auto packet = send_presets({sleep, quiet});
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == 2);
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == -1);
+
+    // Quiet, then Sleep: only the wired Sleep is sent
+    packet = send_presets({quiet, sleep});
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == 1);
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == -1);
+
+    // In Sleep: Quiet then Sleep again keeps the unit in Sleep
+    packet = send_presets({leave_sleep, sleep});
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == 1);
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == -1);
+
+    // In Sleep: Sleep, then Quiet (request still sees Sleep) leaves Sleep
+    packet = send_presets({sleep, leave_sleep});
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == 0);
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == 2);
+}
+
 int main()
 {
     test_encoding();
@@ -452,5 +505,6 @@ int main()
     test_absent_and_climate_only();
     test_decoder_and_power_refresh();
     test_manual_refresh();
+    test_wired_sleep_quick_transitions();
     cout << "NASA display tests passed" << endl;
 }

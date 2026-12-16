@@ -551,6 +551,9 @@ namespace esphome
 
       void update_altmode(AltMode value)
       {
+        cur_alt_mode_ = value;
+        if (is_sleep_wired_controller(value))
+          wired_sleep_unconfirmed_ = false;
         if (climate != nullptr)
         {
           auto supported = get_supported_alt_modes();
@@ -648,6 +651,24 @@ namespace esphome
       {
         supports_vertical_swing_ = value;
       }
+
+      // Sleep through the wired controller message (0x4048), so the controller shows its Sleep icon (NASA only)
+      void set_sleep_wired_controller(AltMode value) { sleep_wired_controller_ = value; }
+
+      bool is_sleep_wired_controller(AltMode value)
+      {
+        return sleep_wired_controller_.has_value() && sleep_wired_controller_.value() == value &&
+               is_nasa_address(address);
+      }
+
+      // True while the unit is in Sleep, or a wired Sleep was sent and the unit has not reported it yet
+      bool in_sleep_wired_controller()
+      {
+        return wired_sleep_unconfirmed_ ||
+               (cur_alt_mode_.has_value() && is_sleep_wired_controller(cur_alt_mode_.value()));
+      }
+
+      void set_wired_sleep_unconfirmed(bool value) { wired_sleep_unconfirmed_ = value; }
 
       void add_alt_mode(const AltModeName &name, AltMode value)
       {
@@ -857,6 +878,9 @@ namespace esphome
       bool supports_horizontal_swing_{false};
       bool supports_vertical_swing_{false};
       std::vector<AltModeDesc> alt_modes;
+      optional<AltMode> sleep_wired_controller_;
+      optional<AltMode> cur_alt_mode_;
+      bool wired_sleep_unconfirmed_{false};
 
       Protocol *protocol{nullptr};
       MessageTarget *target{nullptr};
