@@ -40,14 +40,25 @@ jobs:
       with:
         yaml-file: .github/conf_esp_idf.yml
 
-  #tests:
-  #  runs-on: ubuntu-latest     
-  #  steps:
-  #  - uses: actions/checkout@v3
-  #  - name: install cpp
-  #    run: sudo apt-get install -y build-essential
-  #  - name: chmod
-  #    run: sudo chmod +x test/*.sh
-  #  - name: runtest
-  #    run: sudo test/test.sh
-      
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Install ESPHome
+      run: pip install esphome
+    - name: NASA tests
+      run: sh test/test_nasa.sh
+    - name: NASA display tests
+      run: sh test/build_and_run.sh test/main_test_nasa_display.cpp
+    - name: Non-NASA queue tests
+      run: sh test/test_non_nasa_queue.sh
+    # The full Non-NASA suite does not build on main yet (see #371); add test/test_non_nasa.sh once it does.
+    - name: Python schema and codegen tests
+      run: |
+        for test in test/test_*.py; do
+          echo "==== $test ===="
+          python "$test" || exit 1
+        done
