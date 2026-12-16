@@ -523,6 +523,8 @@ namespace esphome
       void update_altmode(AltMode value)
       {
         cur_alt_mode_ = value;
+        if (is_sleep_wired_controller(value))
+          wired_sleep_unconfirmed_ = false;
         if (climate != nullptr)
         {
           auto supported = get_supported_alt_modes();
@@ -620,10 +622,14 @@ namespace esphome
                is_nasa_address(address);
       }
 
+      // True while the unit is in Sleep, or a wired Sleep was sent and the unit has not reported it yet
       bool in_sleep_wired_controller()
       {
-        return cur_alt_mode_.has_value() && is_sleep_wired_controller(cur_alt_mode_.value());
+        return wired_sleep_unconfirmed_ ||
+               (cur_alt_mode_.has_value() && is_sleep_wired_controller(cur_alt_mode_.value()));
       }
+
+      void set_wired_sleep_unconfirmed(bool value) { wired_sleep_unconfirmed_ = value; }
 
       void add_alt_mode(const AltModeName &name, AltMode value)
       {
@@ -833,6 +839,7 @@ namespace esphome
       std::vector<AltModeDesc> alt_modes;
       optional<AltMode> sleep_wired_controller_;
       optional<AltMode> cur_alt_mode_;
+      bool wired_sleep_unconfirmed_{false};
 
       Protocol *protocol{nullptr};
       MessageTarget *target{nullptr};

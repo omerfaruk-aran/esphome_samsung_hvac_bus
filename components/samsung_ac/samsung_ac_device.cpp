@@ -154,10 +154,15 @@ namespace esphome
       {
         // Setting 0x4048 makes the unit switch 0x4060 to Sleep and the wired controller show its icon
         request.sleep_wired_controller = true;
+        device->set_wired_sleep_unconfirmed(true);
         return;
       }
+      // Also when Sleep was just sent and not reported yet: 0x4060 = 0 alone does not clear the wired Sleep
       if (device->in_sleep_wired_controller())
+      {
         request.sleep_wired_controller = false;
+        device->set_wired_sleep_unconfirmed(false);
+      }
       request.alt_mode = mode->value;
     }
 
