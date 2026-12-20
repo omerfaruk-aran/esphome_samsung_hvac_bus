@@ -146,6 +146,7 @@ namespace esphome
             optional<FanMode> fan_mode;
             optional<SwingMode> swing_mode;
             optional<AltMode> alt_mode;
+            optional<bool> sleep_wired_controller;
         };
 
         class Protocol

@@ -110,6 +110,11 @@ samsung_ac:
       fast:
         name: "Fast cooling"
         enabled: true
+      # Sleep with wired_controller: true (NASA only) is set through 0x4048, like the Sleep button of
+      # Samsung wired controllers, so the controller shows its Sleep icon. The unit then sets 0x4060 = 1, so value must stay 1.
+      #sleep:
+      #  enabled: true
+      #  wired_controller: true
 
   devices:
     # Skip everything below on the first run! Wait a minute, watch your ESPHome logs until you see the "Discovered devices:" section and you see some addresses:
