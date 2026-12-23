@@ -17,7 +17,7 @@ For more technical details, check out the documentation by [Foxhill67](https://w
 
 The **NonNASA protocol** is the older standard that Samsung HVAC systems used. It is more basic and primarily designed to transport essential data between the air conditioner units. Although simpler, it still shares some structural characteristics with the NASA protocol, like the usage of start and end bytes for each message.
 
-If you're looking for a more detailed explanation of the NonNASA protocol, take a look at the efforts made by [DannyDeGaspari](https://github.com/DannyDeGaspari/Samsung-HVAC-buscontrol), who has documented the protocol from the wall controller's perspective.
+If you're looking for a more detailed explanation of the NonNASA protocol, take a look at the efforts made by [DannyDeGaspari](https://github.com/DannyDeGaspari/Samsung-HVAC-buscontrol), who has documented the protocol from the wall controller's perspective. What has been worked out about the messages between indoor and outdoor units is collected in the [NonNASA Protocol Notes](NonNASA-Protocol-Notes.md).
 
 ### Key Characteristics:
 - **Simple Data Transport:** Designed for straightforward communication of basic air conditioner data.
