@@ -727,6 +727,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#presets-on-nonnasa-units-read-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Presets on NonNASA units (read-only)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#higher-resolution-temperatures-on-nonnasa-units" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Higher-resolution temperatures on NonNASA units
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1131,6 +1153,28 @@
 <li><strong>Simple Data Transport:</strong> Designed for straightforward communication of basic air conditioner data.</li>
 <li><strong>Fewer Data Types Supported:</strong> Primarily supports basic values like temperatures, modes, and error codes.</li>
 <li><strong>Limited Data Capacity:</strong> Transfers fewer types of data compared to NASA.</li>
+</ul>
+<h3 id="presets-on-nonnasa-units-read-only">Presets on NonNASA units (read-only)<a class="headerlink" href="#presets-on-nonnasa-units-read-only" title="Permanent link">&para;</a></h3>
+<p>NonNASA indoor units report whether <strong>WindFree</strong>, <strong>Quiet</strong> or <strong>Fast</strong> is active (message <code>23</code>, seen on AR09RXWXCWKNEU units). When the matching preset is enabled for the device, the climate entity shows it:</p>
+<pre><code class="language-yaml">capabilities:
+  presets:
+    windfree: true
+    quiet: true
+    fast: true
+</code></pre>
+<ul>
+<li><strong>This is read-only.</strong> No bus command is known that sets these modes on a NonNASA unit. Set them with the remote; the preset follows when the next message <code>23</code> arrives (about every 14 seconds on the tested units). Selecting one of these presets in Home Assistant does not change the unit: a warning is logged and the entity returns to the preset the unit really has with its next status message.</li>
+<li>The <code>name</code> and <code>value</code> configured for a preset are respected. On NonNASA units the <code>value</code> is only an identifier, since the unit reports the preset itself and not a number.</li>
+<li>A preset that the unit reports but that is not enabled for the device is shown as no preset, without a warning.</li>
+<li>Only one preset can be shown: WindFree wins over Quiet, Quiet over Fast. The remote's Comfort option sets the same bit as Quiet.</li>
+<li>If the unit stops sending message <code>23</code> for 60 seconds, the preset is cleared on the next <code>20</code> status message.</li>
+</ul>
+<h3 id="higher-resolution-temperatures-on-nonnasa-units">Higher-resolution temperatures on NonNASA units<a class="headerlink" href="#higher-resolution-temperatures-on-nonnasa-units" title="Permanent link">&para;</a></h3>
+<p>On supported indoor units, message <code>2F</code> reports room, evaporator inlet and evaporator outlet temperatures with 0.1 °C resolution. Valid readings from this message take priority over the whole-degree readings in message <code>20</code>.</p>
+<ul>
+<li>If a valid reading for a particular sensor has not arrived for 60 seconds, that sensor falls back to message <code>20</code> until valid <code>2F</code> data returns.</li>
+<li>Invalid values are ignored independently for each sensor.</li>
+<li>The target temperature still comes from message <code>20</code>; units that never send <code>2F</code> retain their existing behaviour.</li>
 </ul>
 
 

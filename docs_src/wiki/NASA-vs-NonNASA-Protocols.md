@@ -36,8 +36,16 @@ capabilities:
     fast: true
 ```
 
-- **This is read-only.** No bus command is known that sets these modes on a NonNASA unit. Set them with the remote; the preset follows within about 10 seconds. Selecting one of these presets in Home Assistant does not change the unit: a warning is logged and the entity returns to the preset the unit really has with its next status message.
+- **This is read-only.** No bus command is known that sets these modes on a NonNASA unit. Set them with the remote; the preset follows when the next message `23` arrives (about every 14 seconds on the tested units). Selecting one of these presets in Home Assistant does not change the unit: a warning is logged and the entity returns to the preset the unit really has with its next status message.
 - The `name` and `value` configured for a preset are respected. On NonNASA units the `value` is only an identifier, since the unit reports the preset itself and not a number.
 - A preset that the unit reports but that is not enabled for the device is shown as no preset, without a warning.
 - Only one preset can be shown: WindFree wins over Quiet, Quiet over Fast. The remote's Comfort option sets the same bit as Quiet.
-- If the unit stops sending message `23` for 60 seconds, the preset is cleared.
+- If the unit stops sending message `23` for 60 seconds, the preset is cleared on the next `20` status message.
+
+### Higher-resolution temperatures on NonNASA units
+
+On supported indoor units, message `2F` reports room, evaporator inlet and evaporator outlet temperatures with 0.1 °C resolution. Valid readings from this message take priority over the whole-degree readings in message `20`.
+
+- If a valid reading for a particular sensor has not arrived for 60 seconds, that sensor falls back to message `20` until valid `2F` data returns.
+- Invalid values are ignored independently for each sensor.
+- The target temperature still comes from message `20`; units that never send `2F` retain their existing behaviour.
