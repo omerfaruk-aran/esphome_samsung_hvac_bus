@@ -33,33 +33,55 @@ static void feed(DebugTarget &target, const string &hex)
     assert(process_data(bytes, &target).type == DecodeResultType::Processed);
 }
 
-static void expect_altmode(DebugTarget &target, const string &hex, int expected)
+static void expect_preset(DebugTarget &target, const string &hex, ReportedPreset expected)
 {
+    target.last_set_reported_preset_address = "";
     target.last_set_altmode_address = "";
     feed(target, hex);
-    assert(target.last_set_altmode_address == "01");
-    assert((int)target.last_set_altmode_value == expected);
+    assert(target.last_set_reported_preset_address == "01");
+    assert(target.last_set_reported_preset_value == expected);
+    // The preset is reported by name; the value comes from the configuration of the device
+    assert(target.last_set_altmode_address == "");
 }
 
 int main(int argc, char *argv[])
 {
     DebugTarget target;
+    esphome::test_millis_value = 1000;
 
-    // Before any Cmd23 a Cmd20 reports no alt mode
-    expect_altmode(target, cmd20(), 0);
+    // Before any Cmd23 a Cmd20 reports no preset
+    expect_preset(target, cmd20(), ReportedPreset::None);
 
-    expect_altmode(target, CMD23_WINDFREE, 9);
+    expect_preset(target, CMD23_WINDFREE, ReportedPreset::WindFree);
     // Cmd20 comes more often than Cmd23 and must not reset what Cmd23 reported
-    expect_altmode(target, cmd20(), 9);
+    expect_preset(target, cmd20(), ReportedPreset::WindFree);
 
-    expect_altmode(target, CMD23_QUIET, 2);
-    expect_altmode(target, cmd20(), 2);
+    expect_preset(target, CMD23_QUIET, ReportedPreset::Quiet);
+    expect_preset(target, cmd20(), ReportedPreset::Quiet);
 
-    expect_altmode(target, CMD23_FAST, 3);
-    expect_altmode(target, cmd20(), 3);
+    expect_preset(target, CMD23_FAST, ReportedPreset::Fast);
+    expect_preset(target, cmd20(), ReportedPreset::Fast);
 
-    expect_altmode(target, CMD23_NONE, 0);
-    expect_altmode(target, cmd20(), 0);
+    expect_preset(target, CMD23_NONE, ReportedPreset::None);
+    expect_preset(target, cmd20(), ReportedPreset::None);
+
+    // Stale data: when Cmd23 stops coming, its last report counts for 60 s ...
+    esphome::test_millis_value = 100000;
+    expect_preset(target, CMD23_WINDFREE, ReportedPreset::WindFree);
+    esphome::test_millis_value = 100000 + 59999;
+    expect_preset(target, cmd20(), ReportedPreset::WindFree);
+    // ... and after that Cmd20 reports no preset
+    esphome::test_millis_value = 100000 + 60000;
+    expect_preset(target, cmd20(), ReportedPreset::None);
+    // A new Cmd23 counts again
+    expect_preset(target, CMD23_QUIET, ReportedPreset::Quiet);
+    expect_preset(target, cmd20(), ReportedPreset::Quiet);
+
+    // The timeout also holds across the wraparound of millis()
+    esphome::test_millis_value = 0xFFFFFF00;
+    expect_preset(target, CMD23_FAST, ReportedPreset::Fast);
+    esphome::test_millis_value = 0x00000100; // 512 ms later
+    expect_preset(target, cmd20(), ReportedPreset::Fast);
 
     cout << "all Non-NASA alt mode tests passed" << endl;
 }

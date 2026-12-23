@@ -68,13 +68,17 @@ namespace esphome
 
         std::map<std::string, CumulativeEnergyTracker> cumulative_energy_trackers_;
 
-        // Alt mode (preset) of each indoor unit as last reported in Cmd23. The values are the default
-        // preset values of the configuration (quiet 2, fast 3, windfree 9), 0 is no preset.
-        const AltMode ALT_MODE_NONE = 0;
-        const AltMode ALT_MODE_QUIET = 2;
-        const AltMode ALT_MODE_FAST = 3;
-        const AltMode ALT_MODE_WINDFREE = 9;
-        std::map<std::string, AltMode> last_altmodes_;
+        // Preset of each indoor unit as last reported in Cmd23, and when. Cmd20 repeats it, so that a
+        // preset selected in Home Assistant (which cannot be set over the bus) is replaced by the real
+        // one again. A report older than CMD23_TIMEOUT_MS no longer counts: the unit then shows no
+        // preset. The units seen so far send Cmd23 every 14 s.
+        struct ReportedPresetSeen
+        {
+            ReportedPreset preset = ReportedPreset::None;
+            uint32_t at = 0;
+        };
+        const uint32_t CMD23_TIMEOUT_MS = 60000;
+        std::map<std::string, ReportedPresetSeen> last_reported_presets_;
 
         // Energy calculation constants
         // MIN_DELTA_MS: Minimum time delta between energy updates (100ms)
@@ -855,7 +859,9 @@ namespace esphome
 
             if (request.alt_mode)
             {
-                LOGW("change altmode is currently not implemented");
+                // Read only: no control message is known that sets a preset on a Non-NASA unit.
+                // The next Cmd20 shows the preset the unit really has again.
+                LOGW("Presets are read-only on Non-NASA units: the unit keeps its own preset, set it with the remote");
             }
 
             if (request.swing_mode)
@@ -1077,10 +1083,13 @@ namespace esphome
                     // TODO
                     target->set_water_heater_mode(nonpacket_.src, nonnasa_water_heater_mode_to_mode(-0));
                     target->set_fanmode(nonpacket_.src, nonnasa_fanspeed_to_fanmode(nonpacket_.command20.fanspeed));
-                    // The alt mode is not part of Cmd20, it comes with Cmd23
+                    // The preset is not part of Cmd20, it comes with Cmd23. Repeat the last report
+                    // while it is fresh (unsigned difference: safe across the millis() wraparound).
                     {
-                        auto altmode = last_altmodes_.find(nonpacket_.src);
-                        target->set_altmode(nonpacket_.src, altmode == last_altmodes_.end() ? ALT_MODE_NONE : altmode->second);
+                        auto seen = last_reported_presets_.find(nonpacket_.src);
+                        const bool fresh = seen != last_reported_presets_.end() &&
+                                           (uint32_t)(millis() - seen->second.at) < CMD23_TIMEOUT_MS;
+                        target->set_reported_preset(nonpacket_.src, fresh ? seen->second.preset : ReportedPreset::None);
                     }
                     // Cmd20 swing decode: converting wind_direction to vertical/horizontal booleans
                     target->set_swing_horizontal(nonpacket_.src,
@@ -1094,17 +1103,20 @@ namespace esphome
             else if (nonpacket_.cmd == NonNasaCommand::Cmd23)
             {
                 // Cmd23 comes from an indoor unit and tells which option is active. Read only: no
-                // control message is known that sets these options. Only one alt mode can be shown,
-                // WindFree wins over Quiet, Quiet over Fast.
-                AltMode altmode = ALT_MODE_NONE;
+                // control message is known that sets these options. Only one preset can be shown,
+                // WindFree wins over Quiet, Quiet over Fast. The target maps the preset to the value
+                // configured for it.
+                ReportedPreset preset = ReportedPreset::None;
                 if (nonpacket_.command23.windfree)
-                    altmode = ALT_MODE_WINDFREE;
+                    preset = ReportedPreset::WindFree;
                 else if (nonpacket_.command23.quiet)
-                    altmode = ALT_MODE_QUIET;
+                    preset = ReportedPreset::Quiet;
                 else if (nonpacket_.command23.fast)
-                    altmode = ALT_MODE_FAST;
-                last_altmodes_[nonpacket_.src] = altmode;
-                target->set_altmode(nonpacket_.src, altmode);
+                    preset = ReportedPreset::Fast;
+                ReportedPresetSeen &seen = last_reported_presets_[nonpacket_.src];
+                seen.preset = preset;
+                seen.at = millis();
+                target->set_reported_preset(nonpacket_.src, preset);
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdC0)
             {

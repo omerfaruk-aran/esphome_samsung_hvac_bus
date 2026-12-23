@@ -186,6 +186,15 @@ public:
         last_set_altmode_value = altmode;
     }
 
+    std::string last_set_reported_preset_address;
+    ReportedPreset last_set_reported_preset_value;
+    void set_reported_preset(const std::string address, ReportedPreset preset) override
+    {
+        cout << "> " << address << " set_reported_preset=" << to_string((int)preset) << endl;
+        last_set_reported_preset_address = address;
+        last_set_reported_preset_value = preset;
+    }
+
     std::string last_set_swing_vertical_address;
     bool last_set_swing_vertical_value;
     void set_swing_vertical(const std::string address, bool vertical) override

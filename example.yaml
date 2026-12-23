@@ -103,6 +103,9 @@ samsung_ac:
     # The following modes are available: sleep, quiet, fast, longreach, windfree, eco.
     # Note: the "quiet" preset (0x4060 = 2) is not the silence mode of Samsung wired controllers;
     # for that use the per-device silence_mode switch (NASA only).
+    # NonNASA units: quiet, fast and windfree are read-only. The preset shows what the unit reports
+    # (set it with the remote); selecting one in Home Assistant does not change the unit, and the
+    # preset shown returns to the real one within a few seconds.
     presets: 
       # Short version - a quick and simple way to enable presets.
       quiet: true

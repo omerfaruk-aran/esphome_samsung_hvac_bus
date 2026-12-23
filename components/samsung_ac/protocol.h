@@ -71,6 +71,16 @@ namespace esphome
         typedef std::string AltModeName;
         typedef uint8_t AltMode;
 
+        // A preset that a unit reports without a protocol value of its own (Non-NASA units, Cmd23).
+        // The device maps it to the value configured for that preset in YAML.
+        enum class ReportedPreset : uint8_t
+        {
+            None = 0,
+            Quiet = 1,
+            Fast = 2,
+            WindFree = 3,
+        };
+
         struct AltModeDesc
         {
             AltModeName name;
@@ -117,6 +127,7 @@ namespace esphome
             virtual void set_water_heater_mode(const std::string address, WaterHeaterMode waterheatermode) = 0;
             virtual void set_fanmode(const std::string address, FanMode fanmode) = 0;
             virtual void set_altmode(const std::string address, AltMode altmode) = 0;
+            virtual void set_reported_preset(const std::string address, ReportedPreset preset) = 0;
             virtual void set_swing_vertical(const std::string address, bool vertical) = 0;
             virtual void set_swing_horizontal(const std::string address, bool horizontal) = 0;
             virtual void set_custom_sensor(const std::string address, uint16_t message_number, float value) = 0;
