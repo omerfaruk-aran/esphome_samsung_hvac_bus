@@ -788,23 +788,40 @@ async def to_code(config):
 
         cg.add(var.register_device(var_dev))
 
-    # If debug MQTT is enabled on ESP32, we need ESP-IDF's built-in mqtt component.
-    # ESPHome may exclude it by default to reduce compile time, so re-enable it only when needed.
+    # If debug MQTT is enabled on ESP32, we need ESP-IDF's mqtt component.
+    # Up to ESP-IDF 5 it is built in, but ESPHome may exclude it by default to reduce compile time,
+    # so re-enable it only when needed. ESP-IDF 6 moved it to an external component.
     if CORE.is_esp32 and config[CONF_DEBUG_MQTT_HOST]:
         cg.add_define("SAMSUNG_AC_DEBUG_MQTT")
         try:
-            from esphome.components.esp32 import include_builtin_idf_component
+            from esphome.components.esp32 import idf_version
 
-            include_builtin_idf_component("mqtt")
+            mqtt_is_external = idf_version() >= cv.Version(6, 0, 0)
         except Exception:
+            mqtt_is_external = False
+
+        if mqtt_is_external:
+            from esphome.components.esp32 import add_idf_component
+
+            add_idf_component(name="espressif/mqtt", ref="1.0.0")
+            # esp-mqtt links esp_tls even for plain MQTT
+            from esphome.components.esp32 import request_tls
+
+            request_tls()
+        else:
             try:
-                from esphome.components.esp32 import include_idf_component
+                from esphome.components.esp32 import include_builtin_idf_component
 
-                include_idf_component("mqtt")
+                include_builtin_idf_component("mqtt")
             except Exception:
-                from esphome.components.esp32 import add_idf_component
+                try:
+                    from esphome.components.esp32 import include_idf_component
 
-                add_idf_component("mqtt")
+                    include_idf_component("mqtt")
+                except Exception:
+                    from esphome.components.esp32 import add_idf_component
+
+                    add_idf_component("mqtt")
 
     cg.add(
         var.set_debug_mqtt(
