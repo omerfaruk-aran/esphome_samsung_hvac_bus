@@ -49,6 +49,7 @@ nav:
       - Troubleshooting: Troubleshooting.md
       - Development: Development.md
       - NASA vs NonNASA Protocols: NASA-vs-NonNASA-Protocols.md
+      - NonNASA Protocol Notes: NonNASA-Protocol-Notes.md
       - Blueprints and Integrations: Blueprints-and-Integrations.md
 
   - Community & Credits:

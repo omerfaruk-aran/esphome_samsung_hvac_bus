@@ -3,6 +3,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -198,7 +199,13 @@ class GeneratedClimateModesTest(unittest.TestCase):
             ("non_nasa_climate", '{"Turbo"}', '{"LongReach", "WindFree"}'),
         ):
             with self.subTest(entity=entity):
-                registration = source.index(f"App.register_climate({entity}")
+                # Older ESPHome registers the entity with App.register_climate(), 2026.12 does it
+                # with Application::configure_climate()
+                registration = re.search(
+                    rf"(App\.register_climate|Application::configure_climate)\({entity}\b", source
+                )
+                self.assertIsNotNone(registration)
+                registration = registration.start()
                 for method, value in (
                     ("set_supported_custom_fan_modes", fan_list),
                     ("set_supported_custom_presets", preset_list),
