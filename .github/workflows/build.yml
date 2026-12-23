@@ -59,7 +59,8 @@ jobs:
       run: sh test/test_non_nasa_temperatures.sh
     - name: Non-NASA alt mode tests
       run: sh test/test_non_nasa_altmode.sh
-    # The full Non-NASA suite does not build on main yet (see #371); add test/test_non_nasa.sh once it does.
+    - name: Non-NASA full regression suite
+      run: sh test/test_non_nasa.sh
     - name: Python schema and codegen tests
       run: |
         for test in test/test_*.py; do
