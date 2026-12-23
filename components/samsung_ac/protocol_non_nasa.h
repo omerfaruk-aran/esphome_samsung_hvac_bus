@@ -73,6 +73,15 @@ namespace esphome
             std::string to_string();
         };
 
+        struct NonNasaCommand2F // from indoor unit
+        {
+            float room_temp = 0; // degrees Celsius, resolution 0.1
+            float pipe_in = 0;
+            float pipe_out = 0;
+
+            std::string to_string();
+        };
+
         struct NonNasaCommandC0 // from outdoor unit
         {
             uint8_t outdoor_unit_operation_mode = 0;
@@ -164,6 +173,7 @@ namespace esphome
         enum class NonNasaCommand : uint8_t
         {
             Cmd20 = 0x20,
+            Cmd2F = 0x2f,
             Cmd54 = 0x54,
             Cmd8D = 0x8d,
             CmdC0 = 0xc0,
@@ -189,6 +199,7 @@ namespace esphome
             union
             {
                 NonNasaCommand20 command20;
+                NonNasaCommand2F command2F;
                 NonNasaCommandRaw command54; // Control message ack
                 NonNasaCommand8D command8D;
                 NonNasaCommandC0 commandC0;
