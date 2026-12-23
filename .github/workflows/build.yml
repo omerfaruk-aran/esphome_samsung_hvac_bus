@@ -55,6 +55,8 @@ jobs:
       run: sh test/build_and_run.sh test/main_test_nasa_display.cpp
     - name: Non-NASA queue tests
       run: sh test/test_non_nasa_queue.sh
+    - name: Non-NASA power tests
+      run: sh test/test_non_nasa_power.sh
     # The full Non-NASA suite does not build on main yet (see #371); add test/test_non_nasa.sh once it does.
     - name: Python schema and codegen tests
       run: |

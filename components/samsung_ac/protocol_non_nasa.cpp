@@ -68,6 +68,18 @@ namespace esphome
 
         std::map<std::string, CumulativeEnergyTracker> cumulative_energy_trackers_;
 
+        // Which outdoor unit sends which power message. Some units send Cmd8D, others (seen on an
+        // AJ080RCJ4EG multi-split) never do and send CmdA5 and CmdF3 instead. Power and energy are
+        // published from one source per unit, so that the energy is not counted twice:
+        // Cmd8D, else CmdA5, else CmdF3.
+        struct PowerSources
+        {
+            bool cmd8d = false;
+            bool cmda5 = false;
+        };
+
+        std::map<std::string, PowerSources> power_sources_;
+
         // Energy calculation constants
         // MIN_DELTA_MS: Minimum time delta between energy updates (100ms)
         //   - Skips calculations for very small intervals (negligible energy)
@@ -428,6 +440,11 @@ namespace esphome
             return str;
         }
 
+        std::string NonNasaCommandA5::to_string()
+        {
+            return "input_power[W]:" + std::to_string(input_power_w);
+        }
+
         std::string NonNasaCommandF3::to_string()
         {
             std::string str;
@@ -471,6 +488,11 @@ namespace esphome
             case NonNasaCommand::Cmd8D:
             {
                 str += "command8D:{" + command8D.to_string() + "}";
+                break;
+            }
+            case NonNasaCommand::CmdA5:
+            {
+                str += "commandA5:{" + commandA5.to_string() + "}";
                 break;
             }
             case NonNasaCommand::CmdF0:
@@ -592,6 +614,12 @@ namespace esphome
                 command8D.inverter_power_w = command8D.inverter_current_a * 0.1f * command8D.inverter_voltage_v; // Power in Watts
                 return {DecodeResultType::Processed, 14};
 
+            case NonNasaCommand::CmdA5:
+                // CmdA5 from outdoor unit: its own input power in W, a 16-bit value. The unit renews
+                // it once a minute, as the average of the minute before.
+                commandA5.input_power_w = (data[8] << 8) | data[9];
+                return {DecodeResultType::Processed, 14};
+
             case NonNasaCommand::CmdF0:
                 commandF0.outdoor_unit_freeze_protection = data[4] & 0b10000000;
                 commandF0.outdoor_unit_heating_overload = data[4] & 0b01000000;
@@ -617,7 +645,8 @@ namespace esphome
                 commandF3.inverter_total_capacity_requirement_kw = (float)data[5] / 10;
                 commandF3.inverter_current_a = (float)data[8] / 10;
                 commandF3.inverter_voltage_v = (float)data[9] * 2;
-                commandF3.inverter_power_w = commandF3.inverter_current_a * 0.1f * commandF3.inverter_voltage_v;
+                // Unlike Cmd8D, the current here is in 0.1 A: no further 0.1 factor
+                commandF3.inverter_power_w = commandF3.inverter_current_a * commandF3.inverter_voltage_v;
                 return {DecodeResultType::Processed, 14};
 
             default:
@@ -1076,6 +1105,7 @@ namespace esphome
                 // outdoor unit (typically "c8"), while control messages are sent to indoor units.
                 // Outdoor power/energy updates are independent status data and should always be processed.
                 // Note: Following NASA protocol approach - publish raw current value, sensor filter will apply.
+                power_sources_[nonpacket_.src].cmd8d = true;
                 target->set_outdoor_instantaneous_power(nonpacket_.src, nonpacket_.command8D.inverter_power_w);
                 target->set_outdoor_current(nonpacket_.src, nonpacket_.command8D.inverter_current_a);
                 target->set_outdoor_voltage(nonpacket_.src, nonpacket_.command8D.inverter_voltage_v);
@@ -1093,6 +1123,34 @@ namespace esphome
                 // Convert from double to float for API (API requires float)
                 float cumulative_energy_wh = static_cast<float>(tracker.accumulated_energy_kwh * 1000.0);
                 target->set_outdoor_cumulative_energy(nonpacket_.src, cumulative_energy_wh);
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::CmdA5 || nonpacket_.cmd == NonNasaCommand::CmdF3)
+            {
+                // Power of outdoor units that do not send Cmd8D (see PowerSources).
+                PowerSources &sources = power_sources_[nonpacket_.src];
+                bool publish_power = false;
+                float power_w = 0.0f;
+                if (nonpacket_.cmd == NonNasaCommand::CmdA5)
+                {
+                    sources.cmda5 = true;
+                    publish_power = !sources.cmd8d;
+                    power_w = static_cast<float>(nonpacket_.commandA5.input_power_w);
+                }
+                else if (!sources.cmd8d)
+                {
+                    // The current sensor's default filter (multiply: 0.1) expects the raw value
+                    target->set_outdoor_current(nonpacket_.src, nonpacket_.commandF3.inverter_current_a * 10.0f);
+                    target->set_outdoor_voltage(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v);
+                    publish_power = !sources.cmda5;
+                    power_w = nonpacket_.commandF3.inverter_power_w;
+                }
+                if (publish_power)
+                {
+                    target->set_outdoor_instantaneous_power(nonpacket_.src, power_w);
+                    CumulativeEnergyTracker &tracker = cumulative_energy_trackers_[nonpacket_.src];
+                    update_cumulative_energy_tracker(tracker, power_w, millis());
+                    target->set_outdoor_cumulative_energy(nonpacket_.src, static_cast<float>(tracker.accumulated_energy_kwh * 1000.0));
+                }
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdF0)
             {

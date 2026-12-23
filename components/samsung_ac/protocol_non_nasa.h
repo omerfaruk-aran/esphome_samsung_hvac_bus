@@ -128,6 +128,13 @@ namespace esphome
             std::string to_string();
         };
 
+        struct NonNasaCommandA5 // from outdoor unit
+        {
+            uint16_t input_power_w = 0;
+
+            std::string to_string();
+        };
+
         struct NonNasaCommandF1 // from outdoor unit
         {
             uint16_t outdoor_unit_EEV_A = 0;
@@ -166,6 +173,7 @@ namespace esphome
             Cmd20 = 0x20,
             Cmd54 = 0x54,
             Cmd8D = 0x8d,
+            CmdA5 = 0xa5,
             CmdC0 = 0xc0,
             CmdC1 = 0xc1,
             CmdC6 = 0xc6,
@@ -191,6 +199,7 @@ namespace esphome
                 NonNasaCommand20 command20;
                 NonNasaCommandRaw command54; // Control message ack
                 NonNasaCommand8D command8D;
+                NonNasaCommandA5 commandA5;
                 NonNasaCommandC0 commandC0;
                 NonNasaCommandC1 commandC1;
                 NonNasaCommandC6 commandC6;
