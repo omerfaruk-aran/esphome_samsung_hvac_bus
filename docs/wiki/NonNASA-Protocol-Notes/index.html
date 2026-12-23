@@ -1,0 +1,1429 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+      
+        <link rel="prev" href="../NASA-vs-NonNASA-Protocols/">
+      
+      
+        <link rel="next" href="../Blueprints-and-Integrations/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>NonNASA Protocol Notes - ESPHome Samsung HVAC Wiki</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.484c7ddc.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#frames" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="ESPHome Samsung HVAC Wiki" class="md-header__button md-logo" aria-label="ESPHome Samsung HVAC Wiki" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            ESPHome Samsung HVAC Wiki
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              NonNASA Protocol Notes
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="ESPHome Samsung HVAC Wiki" class="md-nav__button md-logo" aria-label="ESPHome Samsung HVAC Wiki" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    ESPHome Samsung HVAC Wiki
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project Overview
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project Overview
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Features-Overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Features Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration and Setup
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Configuration and Setup
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Hardware-Installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hardware Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Software-Installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Software Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Installation-Guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Display-Light/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Display Light (NASA)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Advanced Information
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Advanced Information
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../NASA-vs-NonNASA-Protocols/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NASA vs NonNASA Protocols
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NonNASA Protocol Notes
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NonNASA Protocol Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#frames" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Frames
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#indoor-unit-to-outdoor-unit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Indoor unit to outdoor unit
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outdoor-unit-to-indoor-units" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outdoor unit to indoor units
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#board-cc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Board cc
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#controller-to-indoor-unit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Controller to indoor unit
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Blueprints-and-Integrations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blueprints and Integrations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Community & Credits
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Community & Credits
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Frequently-Asked-Questions-%28FAQ%29/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Credits-and-Contributors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Credits and Contributors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tools
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tools
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../model-checker/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model Checker
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Protocol
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Protocol
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nasa/samsung_nasa_protocol/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NASA Protocol Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+  <h1>NonNASA Protocol Notes</h1>
+
+<p>What is known about the older Samsung F1/F2 protocol ("Non-NASA"), beyond what the <code>samsung_ac</code>
+component decodes. Samsung does not document it. Everything marked <em>inferred</em> was worked out from
+bus logs of one system: an AJ080RCJ4EG outdoor unit (multi-split, 2019) with four AR09RXWXCWKNEU
+indoor units, heating and cooling, in December 2026. Treat it as a starting point and check it
+against your own logs. Corrections are welcome.</p>
+<h2 id="frames">Frames<a class="headerlink" href="#frames" title="Permanent link">&para;</a></h2>
+<p>9600 baud, 8E1. Every message has 14 bytes:</p>
+<table>
+<thead>
+<tr>
+<th>Byte</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td><code>0x32</code> start</td>
+</tr>
+<tr>
+<td>1</td>
+<td>source address</td>
+</tr>
+<tr>
+<td>2</td>
+<td>destination address</td>
+</tr>
+<tr>
+<td>3</td>
+<td>command</td>
+</tr>
+<tr>
+<td>4 to 11</td>
+<td>data</td>
+</tr>
+<tr>
+<td>12</td>
+<td>checksum: XOR of bytes 1 to 11</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>0x34</code> end</td>
+</tr>
+</tbody>
+</table>
+<p>Byte numbers below are these frame positions. The same framing is used on the F3/F4 bus of wired
+remotes, at 2400 baud and with other commands, see
+<a href="https://github.com/DannyDeGaspari/Samsung-HVAC-buscontrol">DannyDeGaspari/Samsung-HVAC-buscontrol</a>.</p>
+<p>Addresses seen: <code>c8</code> outdoor unit, <code>00</code> to <code>03</code> indoor units, <code>d0</code> the controller address this
+component registers as, <code>cc</code> a second board of the outdoor unit (see below), <code>ad</code> and <code>f0</code> only as
+destinations of outdoor broadcasts.</p>
+<p>To log whole frames, set <code>debug_log_messages_raw: true</code> under <code>samsung_ac:</code> with the <code>samsung_ac</code>
+log level at <code>DEBUG</code>. The decoded log (<code>debug_log_messages</code>) hides bytes the component does not use.</p>
+<h2 id="indoor-unit-to-outdoor-unit">Indoor unit to outdoor unit<a class="headerlink" href="#indoor-unit-to-outdoor-unit" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Cmd</th>
+<th>Period</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>20</code></td>
+<td>1.4 s</td>
+<td>State. Decoded by <code>samsung_ac</code>: 4 set temperature + 55, 5 room temperature + 55, 6 pipe in + 55, 7 swing (bits 7 to 3) and fan (bits 2 to 0), 8 power (bit 7) and mode, 11 pipe out + 55. <em>Inferred:</em> byte 9 bits <code>0x0c</code> are set while the unit asks for heating or cooling; bit <code>0x10</code> is the filter alarm (cleared the second "filter reset" was pressed on the remote; the wired-remote protocol linked above has the same bit in its status reply).</td>
+</tr>
+<tr>
+<td><code>23</code></td>
+<td>14 s</td>
+<td><em>Inferred:</em> byte 7 = fan speed in 10 rpm (matches the exact value in <code>1c</code> page 5). Byte 4 bit <code>0x10</code> = WindFree active (appeared 9 s after WindFree was switched on with the remote, gone 12 s after it was switched off). Byte 4 bit <code>0x20</code> = Quiet; the remote's Comfort option sets the same bit and also the fan to low. Byte 4 bits <code>0x03</code> both set = Fast (the fan value in <code>20</code> is then 7, which <code>samsung_ac</code> calls Turbo). Fast and Quiet were set with the remote while heating, WindFree while cooling; each seen in two tests. Byte 11 always <code>03</code>.</td>
+</tr>
+<tr>
+<td><code>24</code></td>
+<td>14 s</td>
+<td>Byte 9 drifts slowly between 39 and 51, falls while the room warms up and rises while it cools down. Possibly relative humidity in %: 43 to 44 on a unit at 25.7 °C in a room where a hygrometer showed 52 % (the same air at 25.7 °C has about 44 %), but idle warm units read higher than that would explain. Not confirmed. Byte 10 bit <code>0x10</code> was set while WindFree was on, like the bit in <code>23</code>.</td>
+</tr>
+<tr>
+<td><code>25</code></td>
+<td>14 s</td>
+<td>Byte 8 is <code>03</code> or <code>00</code>: <code>00</code> only on two units that were on without asking for heat during one start of the compressor, <code>03</code> on every unit in all later logs, also on units that were off. Unknown.</td>
+</tr>
+<tr>
+<td><code>2d</code></td>
+<td>14 s</td>
+<td>All zero.</td>
+</tr>
+<tr>
+<td><code>2f</code></td>
+<td>14 s</td>
+<td><em>Inferred, checked against <code>20</code>:</em> 16-bit values in 0.1 °C: bytes 4-5 the unit's own working target (set temperature + 3 °C while heating: set 26 gives 29.0; 40.0 while Fast was on), 6-7 room temperature, 8-9 pipe in, 10-11 pipe out.</td>
+</tr>
+<tr>
+<td><code>40</code></td>
+<td>14 s</td>
+<td><em>Inferred:</em> the capacity the unit asks of the outdoor unit. Byte 9 = capacity of the unit in its present mode: <code>1b</code> (27) heating, <code>15</code> (21) cooling, <code>0d</code> (13) cooling with WindFree, on units rated 3.2 kW heating and 2.5 kW cooling, so about 0.12 kW per step. Byte 11 low three bits = level: 0 while the unit gets nothing (also while it asks but the compressor has not started), 7 from about 15 s after a start, 5 or 4 once the room is about 1 K past the working target, 0 near 2 K past it. The total in <code>f3</code> followed: 3.2 kW with one unit at 7 or 5, 6.4 kW with two at 7, 1.8 kW (9/16) with one at 4, 2.5 kW for one unit cooling. Levels 1 to 3 and 6 were not seen. Bytes 4 and 8 always <code>20</code> and <code>60</code>.</td>
+</tr>
+<tr>
+<td><code>ef</code></td>
+<td>14 s</td>
+<td>Constant <code>ff 09 de</code>.</td>
+</tr>
+<tr>
+<td><code>1c</code></td>
+<td>14 s</td>
+<td>Pages, byte 4 = page 0 to 8, one page per message, so each page comes every two minutes. Page 5: bytes 5-6 fan speed in rpm. Page 2: bytes 5 to 7 a number that differs per unit (7232249, 7232382, 7232603 and 7232798 here: serial numbers?). <em>Inferred:</em> page 2 bytes 9-10 = filter counter: 10000 on all four units while all four showed the filter alarm, 0 eight minutes after "filter reset" on the remote of one unit and 5 nineteen minutes after that (16 minutes after two more resets). What one count is in time is not known (minutes of running, by the look of it). <em>Inferred:</em> pages 7 and 8 hold five 16-bit values that read as decimal digits <code>0161</code>, <code>0559</code> and <code>0201</code> (page 7 bytes 5-6, 7-8, 9-10; page 8 bytes 5-6 and 10-11). E161 (mixed operation: a unit asks for the opposite mode), E559 (indoor unit stopped by an outdoor error) and E201 (communication tracking failed) are Samsung error codes, so this is probably the unit's error history; it did not change during the tests, and which slot is the newest is not known. Pages 1, 3 and 4 are constant and the same on all units (see <code>21</code>), 0 and 6 are zero.</td>
+</tr>
+<tr>
+<td><code>21</code></td>
+<td>14 s</td>
+<td>Pages, byte 7 = page <code>40</code> to <code>48</code>, bytes 8 to 11 the data. Constant and the same on all units: pages <code>40</code> to <code>43</code> hold <code>93 4a 82 08 11 0c 75 ae 92 17 29 70 51 4d 0a 00</code>, page <code>48</code> <code>00 7e 00 00</code>, the rest zero. Identification (model or software codes?).</td>
+</tr>
+<tr>
+<td><code>28</code></td>
+<td>14 s</td>
+<td>Pages, byte 4 = page 0 to 3. Pages 0 and 1 repeat parts of the identification of <code>21</code> (<code>11 0c 75 ae 92</code> and <code>17 29 70 51 4d</code>) with byte 11 = 1, in turn with <code>ff</code> filler and byte 11 = 2 or 3. Pages 2 and 3 constant. Same on all units. <code>1c</code> pages 1 and 3 carry the same bytes again.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="outdoor-unit-to-indoor-units">Outdoor unit to indoor units<a class="headerlink" href="#outdoor-unit-to-indoor-units" title="Permanent link">&para;</a></h2>
+<p>The outdoor unit sends each of these every 5 s, alternating between two indoor addresses.</p>
+<table>
+<thead>
+<tr>
+<th>Cmd</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>c0</code></td>
+<td>Decoded by <code>samsung_ac</code> for its log: 4 operation mode, 6 bit <code>0x80</code> four-way valve (on = heating) and bit <code>0x04</code> compressor, 8 outdoor temperature + 55, 10 discharge temperature + 55, 11 condenser temperature + 55. The component reads temperatures above 72 °C as Fahrenheit and prints negative ones as 250 and up; take the byte minus 55. <em>Inferred:</em> in byte 4, bit <code>0x80</code> = at least one indoor unit is switched on (it dropped for the seconds in which all four were off), bit <code>0x02</code> = compressor running, bit <code>0x08</code> always set: <code>88</code> standby, <code>8a</code> running. The four-way valve stays energised for about a minute after a stop in heating.</td>
+</tr>
+<tr>
+<td><code>c1</code></td>
+<td>8 compressor sump temperature + 55.</td>
+</tr>
+<tr>
+<td><code>c3</code></td>
+<td><em>Inferred:</em> byte 7 = target speed of the outdoor fan in 10 rpm. <code>37</code>, <code>3e</code> and <code>41</code> (550, 620, 650) were each followed by the fan speed of <code>f0</code> settling within 10 rpm of it, <code>00</code> by the fan stopping. Other bytes zero.</td>
+</tr>
+<tr>
+<td><code>a5</code></td>
+<td><em>Inferred:</em> bytes 8-9 = input power of the outdoor unit in W, averaged over the minute before: the value is renewed once a minute, about ten seconds past the minute, and read 2 W four seconds after a start, when the current already stood for 180 W. Seen: 0 while stopped, 382 and 488 at 20 Hz, about 1500 at 41 Hz, about 2900 at 68 Hz. It matches the mean current of <code>f3</code> over that minute times 230 V within 10 %. Bytes 4 to 7 <code>ff</code>.</td>
+</tr>
+<tr>
+<td><code>f0</code></td>
+<td>Decoded by <code>samsung_ac</code>: 4 protection flags (bit <code>0x20</code> defrost), 5 to 7 order, target and current compressor frequency in Hz, 10 error code. <em>Inferred:</em> byte 8 = outdoor fan speed in 10 rpm (ramps 0 to 650 at a start; the component keeps only its two lowest bits). Byte 9 bit <code>0x40</code> = four-way valve: it changed within 2 s of the valve bit in <code>c0</code> all six times.</td>
+</tr>
+<tr>
+<td><code>f1</code></td>
+<td>Four 16-bit expansion valve positions in steps, A to D. <em>Inferred:</em> valve A to D serve indoor address 00 to 03; 480 while initialising, 170 for a room that heats, 80 for an idle room.</td>
+</tr>
+<tr>
+<td><code>f2</code></td>
+<td>Bytes 4-5: position of a fifth expansion valve (E) in steps: 480 at rest, 0 while the compressor runs. Board <code>cc</code> drives it (see below). The outdoor unit here has four ports.</td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td>4 maximum frequency in Hz, 5 total capacity request in 0.1 kW, 8 inverter current in 0.1 A, 9 DC link voltage in 2 V. Current times this voltage is about 30 % above the power in <code>a5</code>, and current times 230 V matches it, so the current is probably the mains input current. The component's power value for this message is ten times too low (see #434). <em>Inferred:</em> the maximum frequency is a moving limit: 90 while stopped, 60 with one unit cooling, between 38 and 57 with one unit heating, and the compressor slowed down when it fell below the running frequency. Byte 6 = stage: 1 stopped, 2 starting (from about 20 s before the start and for at least the first minute), 4 running normally. Byte 10: high nibble counts 0 to 4, low nibble is a value for indoor unit 0 to 3 in turn: 10 while that unit is idle, 8 or 7 while it heats. Byte 7 moves slowly between 125 and 133, also while stopped. Unknown.</td>
+</tr>
+<tr>
+<td><code>f5</code></td>
+<td><em>Inferred:</em> the outdoor unit reads out its parameter memory: byte 4 = address, one higher every 2.5 s (all 256 in eleven minutes), byte 5 and byte 11 = the content of two tables at that address. Static: 82 addresses were seen more than once, always with the same content. Values such as 60 and 90, the frequency limits seen in <code>f3</code>, are in there.</td>
+</tr>
+<tr>
+<td><code>f8</code></td>
+<td>To the indoor units and to <code>f0</code>: five constant pages, byte 4 = page 1 to 5. Identification codes; page 5 holds the four bytes that board <code>cc</code> reports about itself in <code>19</code>.</td>
+</tr>
+<tr>
+<td><code>c2</code>, <code>c5</code>, <code>ef</code></td>
+<td>Constant.</td>
+</tr>
+<tr>
+<td><code>c6</code></td>
+<td>To <code>d0</code>: lets a registered controller send its commands (used by <code>samsung_ac</code>).</td>
+</tr>
+<tr>
+<td><code>d1</code></td>
+<td>To <code>ad</code>, constant.</td>
+</tr>
+</tbody>
+</table>
+<p>Message <code>8d</code> (power, used by <code>samsung_ac</code>) never appeared on this system.</p>
+<h2 id="board-cc">Board <code>cc</code><a class="headerlink" href="#board-cc" title="Permanent link">&para;</a></h2>
+<p>A second board in the outdoor unit. <code>cc</code> and <code>c8</code> exchange <code>0f</code> to <code>12</code> and <code>15</code> to <code>1b</code> every 5 s.
+All <em>inferred</em>:</p>
+<table>
+<thead>
+<tr>
+<th>Cmd</th>
+<th>From</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>12</code></td>
+<td><code>cc</code></td>
+<td>Three 16-bit valve positions in steps: expansion valves C, D and E. The first two show the same numbers as C and D in <code>f1</code>, a few seconds earlier (52, 238, 425, 480 while valve C initialised); the third is the valve of <code>f2</code>. So this board drives those three valves; A and B are on the main board. <code>0x2000</code> is added to a value while that valve is initialised (closed, then reopened), one valve after the other.</td>
+</tr>
+<tr>
+<td><code>12</code></td>
+<td><code>c8</code></td>
+<td>The positions the main board asks for, in the same order: 480 480 480 at rest, 80 80 0 while heating, <code>ff</code> in all bytes once after each stop.</td>
+</tr>
+<tr>
+<td><code>16</code></td>
+<td><code>cc</code></td>
+<td>Four 16-bit temperatures in 0.1 °C.</td>
+</tr>
+<tr>
+<td><code>17</code>, <code>18</code></td>
+<td><code>cc</code></td>
+<td>Four more: <code>17</code> bytes 6 to 11 and <code>18</code> bytes 4-5 (<code>fe0c</code> = no sensor in the other places). Two temperatures per port: the main board repeats all eight in <code>0f</code> and <code>10</code> as pairs, one of <code>17</code>/<code>18</code> with one of <code>16</code>. While heating at full load the <code>16</code> values were 52 to 67 °C and the <code>17</code>/<code>18</code> values 42 to 46 °C, next to 44 to 47 °C on the indoor pipes, which fits the gas pipe (<code>16</code>) and the liquid pipe (<code>17</code>/<code>18</code>) of each port. Order, from the pairs and from the liquid pipe that fell fastest after one indoor unit stopped heating: port A = <code>18</code> bytes 4-5 with <code>16</code> bytes 10-11, B = <code>17</code> bytes 10-11 with <code>16</code> bytes 8-9, C = <code>17</code> bytes 8-9 with <code>16</code> bytes 6-7, D = <code>17</code> bytes 6-7 with <code>16</code> bytes 4-5. Ports A, B and D are backed by such an event (units 00, 01 and 03 stopped in turn, about 11 to 15 °C in 75 s), port C follows by elimination.</td>
+</tr>
+<tr>
+<td><code>0f</code>, <code>10</code></td>
+<td><code>c8</code></td>
+<td>The eight temperatures above in whole degrees + 55, in bytes 5, 7, 9 and 11: <code>0f</code> = liquid A, gas A, liquid B, gas B; <code>10</code> = liquid C, gas C, liquid D, gas D.</td>
+</tr>
+<tr>
+<td><code>19</code></td>
+<td><code>c8</code></td>
+<td>Byte 9 follows the current of <code>f3</code> in 0.1 A while it rises (31 to 67 matched it at ten points) and keeps its highest value when the current falls: probably the peak current since the start. 0 while stopped. Byte 4 is <code>40</code> in the messages that carry it and <code>41</code> in the others.</td>
+</tr>
+<tr>
+<td><code>11</code>, <code>1b</code></td>
+<td><code>c8</code></td>
+<td>Constant.</td>
+</tr>
+<tr>
+<td><code>15</code>, <code>19</code>, <code>1b</code></td>
+<td><code>cc</code></td>
+<td>Constant. <code>19</code> = <code>00 03 00 00 82 10 8a 15</code>, the identification that <code>f8</code> page 5 repeats.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="controller-to-indoor-unit">Controller to indoor unit<a class="headerlink" href="#controller-to-indoor-unit" title="Permanent link">&para;</a></h2>
+<p><code>samsung_ac</code> sends <code>b0</code> from <code>d0</code> when the outdoor unit grants it with <code>c6</code>: 4 swing, 5 room
+temperature, 6 set temperature (bits 4 to 0) and fan (bits 7 to 5), 7 mode, 8 power, 9 <code>21</code>.</p>
+<p>Not found on the bus:</p>
+<ul>
+<li><strong>Display light, beep, auto clean and Single user.</strong> Toggling them with the remote changed nothing in any message (Single user: one short log).</li>
+<li><strong>Usage.</strong> On a multi-split the remote's Usage option shows the hours a unit has run since it was
+  switched on (0.4, then 0.5). Pressing it changed nothing on the bus, and no message counts that way.</li>
+<li><strong>A command for WindFree, quiet or sleep.</strong> The state of WindFree is visible (<code>23</code>), a command to
+  set it is not known. The <code>a0</code> command of wired remotes (link above) has the same layout as <code>b0</code>
+  and carries sleep, quiet, filter reset and blade position bits; #384 reports that <code>b0</code> with extra bits is acknowledged but leaves WindFree unchanged.</li>
+</ul>
+<p>Pressing any button on the infrared remote makes the unit take over the remote's whole state (set
+temperature, fan, mode), so a remote can undo changes made over the bus.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      © 2026 ESPHome Samsung HVAC Bus — Community maintained.
+
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.sections", "toc.integrate", "navigation.top"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>
