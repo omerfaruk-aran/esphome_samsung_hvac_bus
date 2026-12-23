@@ -547,6 +547,27 @@ void test_filter_reset_with_change()
     assert(nonnasa_requests.empty());
 }
 
+// The filter warning that indoor units report in Cmd20, published under the message number of
+// the NASA filter warning. The frames are logged ones from AR09RXWXCWKNEU units on an AJ080RCJ4EG.
+void test_filter_warning()
+{
+    cout << "test_filter_warning" << endl;
+    DebugTarget target;
+    reset(target);
+
+    // Indoor unit 03 shows the filter sign (0x4027 = 16423)
+    test_process_data("3203c8204b505ff88110005e9834", target);
+    assert(target.last_custom_sensor_values.count("03/16423") == 1);
+    assert(target.last_custom_sensor_values["03/16423"] == 1.0f);
+
+    // Indoor unit 01 after "filter reset" on its remote
+    test_process_data("3201c8204c515fd08100005fa534", target);
+    assert(target.last_custom_sensor_values.count("01/16423") == 1);
+    assert(target.last_custom_sensor_values["01/16423"] == 0.0f);
+    // ... and the other unit keeps its state
+    assert(target.last_custom_sensor_values["03/16423"] == 1.0f);
+}
+
 int main(int argc, char *argv[])
 {
     at(1000);
@@ -565,6 +586,7 @@ int main(int argc, char *argv[])
     test_resend_carries_merged_state();
     test_filter_reset();
     test_filter_reset_with_change();
+    test_filter_warning();
     cout << "ALL NON NASA QUEUE TESTS PASSED" << endl;
     return 0;
 }

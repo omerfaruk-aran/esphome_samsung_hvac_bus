@@ -303,6 +303,8 @@ def validate_device(config):
     if CONF_DEVICE_SILENCE_MODE in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
         raise cv.Invalid("silence_mode is only supported for NASA devices")
     for key in NASA_BINARY_SENSORS:
+        if key == CONF_DEVICE_FILTER_WARNING:
+            continue  # Non-NASA indoor units report it in Cmd20
         if key in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
             raise cv.Invalid(f"{key} is only supported for NASA devices")
     return config

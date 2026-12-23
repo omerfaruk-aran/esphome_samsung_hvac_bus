@@ -69,6 +69,7 @@ namespace esphome
             NonNasaWindDirection wind_direction = NonNasaWindDirection::Stop;
 
             bool power = false;
+            bool filter_warning = false; // the unit asks for its filter to be cleaned
 
             std::string to_string();
         };

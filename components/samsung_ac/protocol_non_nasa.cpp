@@ -697,6 +697,9 @@ namespace esphome
                 command20.fanspeed = (NonNasaFanspeed)((data[7] & 0b00000111));
                 command20.mode = (NonNasaMode)(data[8] & 0b00111111);
                 command20.power = data[8] & 0b10000000;
+                // Inferred from logs of AR09RXWXCWKNEU units: set on units that show the filter sign,
+                // cleared by "filter reset" on the remote. The wired remote protocol has the same bit.
+                command20.filter_warning = data[9] & 0b00010000;
                 command20.pipe_out = Temperature::decode(data[11]);
 
                 if (command20.wind_direction == (NonNasaWindDirection)0)
@@ -1232,6 +1235,10 @@ namespace esphome
                     target->set_indoor_eva_in_temperature(nonpacket_.src, nonpacket_.command20.pipe_in.to_celsius());
                 if (!cmd2f_fresh(nonpacket_.src, CMD2F_PIPE_OUT, cmd20_now))
                     target->set_indoor_eva_out_temperature(nonpacket_.src, nonpacket_.command20.pipe_out.to_celsius());
+
+                // Filter warning, published under the message number of the NASA filter warning so
+                // that the filter_warning binary sensor serves both protocols
+                target->set_custom_sensor(nonpacket_.src, 0x4027, nonpacket_.command20.filter_warning ? 1.0f : 0.0f);
 
                 if (!pending_control_message)
                 {
