@@ -174,6 +174,13 @@ PRESETS = {
     "windfree": {"value": 9, "displayName": "WindFree"},
 }
 
+ReportedPreset = samsung_ac.enum("ReportedPreset", is_class=True)
+REPORTED_PRESETS = {
+    "quiet": ReportedPreset.Quiet,
+    "fast": ReportedPreset.Fast,
+    "windfree": ReportedPreset.WindFree,
+}
+
 CAPABILITIES_SCHEMA = cv.Schema(
     {
         cv.Optional(CONF_CAPABILITIES_FAN_MODES, default=True): cv.boolean,
@@ -581,6 +588,13 @@ async def to_code(config):
                 none_added = True
                 cg.add(var_dev.add_alt_mode("None", 0))
             cg.add(var_dev.add_alt_mode(preset_name, preset_value))
+            if preset in REPORTED_PRESETS:
+                # Non-NASA units report these presets without a value of their own
+                cg.add(
+                    var_dev.set_reported_preset_value(
+                        REPORTED_PRESETS[preset], preset_value
+                    )
+                )
             if isinstance(preset_conf, dict) and preset_conf.get(
                 CONF_PRESET_WIRED_CONTROLLER, False
             ):

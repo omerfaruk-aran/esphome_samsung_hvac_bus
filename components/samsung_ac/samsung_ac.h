@@ -239,6 +239,12 @@ namespace esphome
                                  { dev->update_altmode(altmode); });
       }
 
+      void set_reported_preset(const std::string address, ReportedPreset preset) override
+      {
+        execute_if_device_exists(address, [preset](Samsung_AC_Device *dev)
+                                 { dev->update_reported_preset(preset); });
+      }
+
       void set_swing_vertical(const std::string address, bool vertical) override
       {
         execute_if_device_exists(address, [vertical](Samsung_AC_Device *dev)

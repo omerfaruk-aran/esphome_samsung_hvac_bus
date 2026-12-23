@@ -104,6 +104,18 @@ namespace esphome
                    (uint32_t)(now - it->second.at[value]) < CMD2F_TIMEOUT_MS;
         }
 
+        // Preset of each indoor unit as last reported in Cmd23, and when. Cmd20 repeats it, so that a
+        // preset selected in Home Assistant (which cannot be set over the bus) is replaced by the real
+        // one again. A report older than CMD23_TIMEOUT_MS no longer counts: the unit then shows no
+        // preset. The units seen so far send Cmd23 every 14 s.
+        struct ReportedPresetSeen
+        {
+            ReportedPreset preset = ReportedPreset::None;
+            uint32_t at = 0;
+        };
+        const uint32_t CMD23_TIMEOUT_MS = 60000;
+        std::map<std::string, ReportedPresetSeen> last_reported_presets_;
+
         // Energy calculation constants
         // MIN_DELTA_MS: Minimum time delta between energy updates (100ms)
         //   - Skips calculations for very small intervals (negligible energy)
@@ -416,6 +428,15 @@ namespace esphome
             return str;
         }
 
+        std::string NonNasaCommand23::to_string()
+        {
+            std::string str;
+            str += "windfree:" + std::to_string(windfree ? 1 : 0) + "; ";
+            str += "quiet:" + std::to_string(quiet ? 1 : 0) + "; ";
+            str += "fast:" + std::to_string(fast ? 1 : 0);
+            return str;
+        }
+
         std::string NonNasaCommandC0::to_string()
         {
             std::string str;
@@ -501,6 +522,11 @@ namespace esphome
             case NonNasaCommand::Cmd2F:
             {
                 str += "command2F:{" + command2F.to_string() + "}";
+                break;
+            }
+            case NonNasaCommand::Cmd23:
+            {
+                str += "command23:{" + command23.to_string() + "}";
                 break;
             }
             case NonNasaCommand::CmdC0:
@@ -608,6 +634,14 @@ namespace esphome
                 command2F.room_temp = (float)(int16_t)((data[6] << 8) | data[7]) / 10;
                 command2F.pipe_in = (float)(int16_t)((data[8] << 8) | data[9]) / 10;
                 command2F.pipe_out = (float)(int16_t)((data[10] << 8) | data[11]) / 10;
+                return {DecodeResultType::Processed, 14};
+
+            case NonNasaCommand::Cmd23:
+                // Inferred from logs of AR09RXWXCWKNEU units while the options were switched with the
+                // remote. The bits follow the remote within about 10 seconds.
+                command23.windfree = data[4] & 0b00010000;
+                command23.quiet = data[4] & 0b00100000;
+                command23.fast = (data[4] & 0b00000011) == 0b00000011;
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdC0:
@@ -885,7 +919,9 @@ namespace esphome
 
             if (request.alt_mode)
             {
-                LOGW("change altmode is currently not implemented");
+                // Read only: no control message is known that sets a preset on a Non-NASA unit.
+                // The next Cmd20 shows the preset the unit really has again.
+                LOGW("Presets are read-only on Non-NASA units: the unit keeps its own preset, set it with the remote");
             }
 
             if (request.swing_mode)
@@ -1110,8 +1146,14 @@ namespace esphome
                     // TODO
                     target->set_water_heater_mode(nonpacket_.src, nonnasa_water_heater_mode_to_mode(-0));
                     target->set_fanmode(nonpacket_.src, nonnasa_fanspeed_to_fanmode(nonpacket_.command20.fanspeed));
-                    // TODO
-                    target->set_altmode(nonpacket_.src, 0);
+                    // The preset is not part of Cmd20, it comes with Cmd23. Repeat the last report
+                    // while it is fresh (unsigned difference: safe across the millis() wraparound).
+                    {
+                        auto seen = last_reported_presets_.find(nonpacket_.src);
+                        const bool fresh = seen != last_reported_presets_.end() &&
+                                           (uint32_t)(millis() - seen->second.at) < CMD23_TIMEOUT_MS;
+                        target->set_reported_preset(nonpacket_.src, fresh ? seen->second.preset : ReportedPreset::None);
+                    }
                     // Cmd20 swing decode: converting wind_direction to vertical/horizontal booleans
                     target->set_swing_horizontal(nonpacket_.src,
                                                  (nonpacket_.command20.wind_direction == NonNasaWindDirection::Horizontal) ||
@@ -1147,6 +1189,24 @@ namespace esphome
                     seen.seen[CMD2F_PIPE_OUT] = true;
                     target->set_indoor_eva_out_temperature(nonpacket_.src, nonpacket_.command2F.pipe_out);
                 }
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd23)
+            {
+                // Cmd23 comes from an indoor unit and tells which option is active. Read only: no
+                // control message is known that sets these options. Only one preset can be shown,
+                // WindFree wins over Quiet, Quiet over Fast. The target maps the preset to the value
+                // configured for it.
+                ReportedPreset preset = ReportedPreset::None;
+                if (nonpacket_.command23.windfree)
+                    preset = ReportedPreset::WindFree;
+                else if (nonpacket_.command23.quiet)
+                    preset = ReportedPreset::Quiet;
+                else if (nonpacket_.command23.fast)
+                    preset = ReportedPreset::Fast;
+                ReportedPresetSeen &seen = last_reported_presets_[nonpacket_.src];
+                seen.preset = preset;
+                seen.at = millis();
+                target->set_reported_preset(nonpacket_.src, preset);
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdC0)
             {

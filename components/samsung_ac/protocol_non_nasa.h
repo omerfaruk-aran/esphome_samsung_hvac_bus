@@ -82,6 +82,15 @@ namespace esphome
             std::string to_string();
         };
 
+        struct NonNasaCommand23 // from indoor unit
+        {
+            bool windfree = false; // WindFree is active
+            bool quiet = false;    // Quiet (the Comfort option of the remote sets it too)
+            bool fast = false;     // Fast
+
+            std::string to_string();
+        };
+
         struct NonNasaCommandC0 // from outdoor unit
         {
             uint8_t outdoor_unit_operation_mode = 0;
@@ -173,6 +182,7 @@ namespace esphome
         enum class NonNasaCommand : uint8_t
         {
             Cmd20 = 0x20,
+            Cmd23 = 0x23,
             Cmd2F = 0x2f,
             Cmd54 = 0x54,
             Cmd8D = 0x8d,
@@ -199,6 +209,7 @@ namespace esphome
             union
             {
                 NonNasaCommand20 command20;
+                NonNasaCommand23 command23;
                 NonNasaCommand2F command2F;
                 NonNasaCommandRaw command54; // Control message ack
                 NonNasaCommand8D command8D;

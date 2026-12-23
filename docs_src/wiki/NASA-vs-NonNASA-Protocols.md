@@ -23,3 +23,21 @@ If you're looking for a more detailed explanation of the NonNASA protocol, take 
 - **Simple Data Transport:** Designed for straightforward communication of basic air conditioner data.
 - **Fewer Data Types Supported:** Primarily supports basic values like temperatures, modes, and error codes.
 - **Limited Data Capacity:** Transfers fewer types of data compared to NASA.
+
+### Presets on NonNASA units (read-only)
+
+NonNASA indoor units report whether **WindFree**, **Quiet** or **Fast** is active (message `23`, seen on AR09RXWXCWKNEU units). When the matching preset is enabled for the device, the climate entity shows it:
+
+```yaml
+capabilities:
+  presets:
+    windfree: true
+    quiet: true
+    fast: true
+```
+
+- **This is read-only.** No bus command is known that sets these modes on a NonNASA unit. Set them with the remote; the preset follows within about 10 seconds. Selecting one of these presets in Home Assistant does not change the unit: a warning is logged and the entity returns to the preset the unit really has with its next status message.
+- The `name` and `value` configured for a preset are respected. On NonNASA units the `value` is only an identifier, since the unit reports the preset itself and not a number.
+- A preset that the unit reports but that is not enabled for the device is shown as no preset, without a warning.
+- Only one preset can be shown: WindFree wins over Quiet, Quiet over Fast. The remote's Comfort option sets the same bit as Quiet.
+- If the unit stops sending message `23` for 60 seconds, the preset is cleared.
