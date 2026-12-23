@@ -242,6 +242,14 @@ samsung_ac:
           type: binary
           device_class: heat
           entity_category: diagnostic
+
+      # Custom switches can be used to expose additional Samsung bus controls.
+      # Use debug_log_messages or debug MQTT output to discover the message number for your device.
+      # The message numbers below are examples only and should be replaced with values from your own bus.
+      custom_switch:
+        - name: "Heatpump Outing Mode"
+          icon: "mdi:bag-suitcase-outline"
+          message: 0x406d
       
     - address: "10.00.00" # Outdoor device address as the following components are dependent on an outdoor unit.
       # This sensor captures and monitors specific error codes returned by the HVAC system.
