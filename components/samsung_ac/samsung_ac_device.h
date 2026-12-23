@@ -32,6 +32,8 @@ namespace esphome
       void control(const climate::ClimateCall &call);
       void apply_fanmode_from_device(FanMode value);
       void apply_altmode_from_device(const AltModeDesc &mode);
+      // The unit repeats its state every few seconds: only publish when something changed
+      void publish_state_if_changed();
 
       void set_map_auto_to_heat_cool(bool value) { map_auto_to_heat_cool_ = value; }
       bool get_map_auto_to_heat_cool() const { return map_auto_to_heat_cool_; }
@@ -41,6 +43,20 @@ namespace esphome
     protected:
       void set_alt_mode_by_name(ProtocolRequest &request, const AltModeName &name);
       bool map_auto_to_heat_cool_{false};
+
+      struct PublishedState
+      {
+        climate::ClimateMode mode;
+        climate::ClimateAction action;
+        float current_temperature;
+        float target_temperature;
+        optional<climate::ClimateFanMode> fan_mode;
+        std::string custom_fan_mode;
+        optional<climate::ClimatePreset> preset;
+        std::string custom_preset;
+        climate::ClimateSwingMode swing_mode;
+      };
+      optional<PublishedState> published_;
     };
 
     class Samsung_AC_Number : public number::Number
@@ -196,7 +212,7 @@ namespace esphome
       void update_swing(SwingType &swing_variable, uint8_t mask, bool value)
       {
         swing_variable = combine(swing_variable, mask, value);
-        climate->publish_state();
+        climate->publish_state_if_changed();
       }
 
       void update_sensor_state(sensor::Sensor *target_sensor, float value)
@@ -280,7 +296,7 @@ namespace esphome
         if (climate != nullptr)
         {
           climate->current_temperature = value + room_temperature_offset;
-          climate->publish_state();
+          climate->publish_state_if_changed();
         }
       }
 
@@ -444,7 +460,7 @@ namespace esphome
         if (climate != nullptr)
         {
           climate->target_temperature = value;
-          climate->publish_state();
+          climate->publish_state_if_changed();
         }
       }
 
@@ -545,7 +561,7 @@ namespace esphome
         if (climate != nullptr)
         {
           climate->apply_fanmode_from_device(value);
-          climate->publish_state();
+          climate->publish_state_if_changed();
         }
       }
 
@@ -567,7 +583,7 @@ namespace esphome
 
           climate->apply_altmode_from_device(*mode);
 
-          climate->publish_state();
+          climate->publish_state_if_changed();
         }
       }
 
@@ -949,7 +965,7 @@ namespace esphome
         if (supports_action())
           climate->action = calc_action();
 
-        climate->publish_state();
+        climate->publish_state_if_changed();
       }
 
     public:
