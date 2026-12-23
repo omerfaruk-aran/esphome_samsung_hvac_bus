@@ -571,6 +571,39 @@ namespace esphome
         }
       }
 
+      // A preset reported by name instead of by protocol value (Non-NASA units). It is shown with
+      // the value this device has configured for that preset. A preset that is not enabled for
+      // this device is shown as no preset, and no warning is logged for it.
+      void update_reported_preset(ReportedPreset preset)
+      {
+        AltMode value = 0;
+        if (preset != ReportedPreset::None)
+        {
+          const optional<AltMode> &configured = reported_preset_values_[static_cast<uint8_t>(preset)];
+          if (configured.has_value())
+          {
+            value = configured.value();
+          }
+          else if (!not_enabled_preset_logged_.has_value() || not_enabled_preset_logged_.value() != preset)
+          {
+            not_enabled_preset_logged_ = preset;
+            ESP_LOGD(TAG, "Unit reports preset %d, which is not enabled for this device", static_cast<int>(preset));
+          }
+        }
+        if (alt_modes.empty())
+        {
+          // No presets configured: nothing to show
+          cur_alt_mode_ = value;
+          return;
+        }
+        update_altmode(value);
+      }
+
+      void set_reported_preset_value(ReportedPreset preset, AltMode value)
+      {
+        reported_preset_values_[static_cast<uint8_t>(preset)] = value;
+      }
+
       void update_swing_vertical(bool value)
       {
         if (climate != nullptr)
@@ -878,6 +911,8 @@ namespace esphome
       bool supports_horizontal_swing_{false};
       bool supports_vertical_swing_{false};
       std::vector<AltModeDesc> alt_modes;
+      optional<AltMode> reported_preset_values_[4];
+      optional<ReportedPreset> not_enabled_preset_logged_;
       optional<AltMode> sleep_wired_controller_;
       optional<AltMode> cur_alt_mode_;
       bool wired_sleep_unconfirmed_{false};
