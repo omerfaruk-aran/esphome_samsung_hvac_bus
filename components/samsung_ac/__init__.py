@@ -804,6 +804,10 @@ async def to_code(config):
             from esphome.components.esp32 import add_idf_component
 
             add_idf_component(name="espressif/mqtt", ref="1.0.0")
+            # esp-mqtt links esp_tls even for plain MQTT
+            from esphome.components.esp32 import request_tls
+
+            request_tls()
         else:
             try:
                 from esphome.components.esp32 import include_builtin_idf_component
