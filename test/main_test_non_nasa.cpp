@@ -503,19 +503,20 @@ void test_cmdf0_error_code()
     assert(target.last_set_error_code_address == "c8");
     assert(target.last_set_error_code_value == 0);
     
-    // Test with error code = 5
+    // Test with error code = 554
     packet = build_packet(0xc8, 0x00, 0xf0, [](std::vector<uint8_t> &data) {
         data[4] = 0;
         data[5] = 0;
         data[6] = 0;
         data[7] = 0;
         data[8] = 0;
-        data[10] = 5; // error_code = 5
+        data[10] = 0x02; // error_code = 554 (E554), 16 bit in bytes 10-11, as logged
+        data[11] = 0x2a;
     });
     
     target = DebugTarget();
     test_process_data(packet_to_hex(packet), target);
-    assert(target.last_set_error_code_value == 5);
+    assert(target.last_set_error_code_value == 554);
 }
 
 void test_cmdc6_control_status()

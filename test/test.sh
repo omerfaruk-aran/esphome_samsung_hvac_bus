@@ -5,5 +5,6 @@ cd "$(dirname "$0")/.." || exit 1
 ./test/build_and_run.sh test/main_test_nasa_display.cpp
 ./test/test_non_nasa.sh
 ./test/test_non_nasa_queue.sh
+./test/test_non_nasa_error_code.sh
 ./test/test_non_nasa_temperatures.sh
 ./test/test_non_nasa_altmode.sh
