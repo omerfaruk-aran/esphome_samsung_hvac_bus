@@ -68,6 +68,14 @@ namespace esphome
 
         std::map<std::string, CumulativeEnergyTracker> cumulative_energy_trackers_;
 
+        // Alt mode (preset) of each indoor unit as last reported in Cmd23. The values are the default
+        // preset values of the configuration (quiet 2, fast 3, windfree 9), 0 is no preset.
+        const AltMode ALT_MODE_NONE = 0;
+        const AltMode ALT_MODE_QUIET = 2;
+        const AltMode ALT_MODE_FAST = 3;
+        const AltMode ALT_MODE_WINDFREE = 9;
+        std::map<std::string, AltMode> last_altmodes_;
+
         // Energy calculation constants
         // MIN_DELTA_MS: Minimum time delta between energy updates (100ms)
         //   - Skips calculations for very small intervals (negligible energy)
@@ -371,6 +379,15 @@ namespace esphome
             return str;
         }
 
+        std::string NonNasaCommand23::to_string()
+        {
+            std::string str;
+            str += "windfree:" + std::to_string(windfree ? 1 : 0) + "; ";
+            str += "quiet:" + std::to_string(quiet ? 1 : 0) + "; ";
+            str += "fast:" + std::to_string(fast ? 1 : 0);
+            return str;
+        }
+
         std::string NonNasaCommandC0::to_string()
         {
             std::string str;
@@ -451,6 +468,11 @@ namespace esphome
             case NonNasaCommand::Cmd20:
             {
                 str += "command20:{" + command20.to_string() + "}";
+                break;
+            }
+            case NonNasaCommand::Cmd23:
+            {
+                str += "command23:{" + command23.to_string() + "}";
                 break;
             }
             case NonNasaCommand::CmdC0:
@@ -548,6 +570,14 @@ namespace esphome
                 if (command20.wind_direction == (NonNasaWindDirection)0)
                     command20.wind_direction = NonNasaWindDirection::Stop;
 
+                return {DecodeResultType::Processed, 14};
+
+            case NonNasaCommand::Cmd23:
+                // Inferred from logs of AR09RXWXCWKNEU units while the options were switched with the
+                // remote. The bits follow the remote within about 10 seconds.
+                command23.windfree = data[4] & 0b00010000;
+                command23.quiet = data[4] & 0b00100000;
+                command23.fast = (data[4] & 0b00000011) == 0b00000011;
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdC0:
@@ -1047,8 +1077,11 @@ namespace esphome
                     // TODO
                     target->set_water_heater_mode(nonpacket_.src, nonnasa_water_heater_mode_to_mode(-0));
                     target->set_fanmode(nonpacket_.src, nonnasa_fanspeed_to_fanmode(nonpacket_.command20.fanspeed));
-                    // TODO
-                    target->set_altmode(nonpacket_.src, 0);
+                    // The alt mode is not part of Cmd20, it comes with Cmd23
+                    {
+                        auto altmode = last_altmodes_.find(nonpacket_.src);
+                        target->set_altmode(nonpacket_.src, altmode == last_altmodes_.end() ? ALT_MODE_NONE : altmode->second);
+                    }
                     // Cmd20 swing decode: converting wind_direction to vertical/horizontal booleans
                     target->set_swing_horizontal(nonpacket_.src,
                                                  (nonpacket_.command20.wind_direction == NonNasaWindDirection::Horizontal) ||
@@ -1057,6 +1090,21 @@ namespace esphome
                                                (nonpacket_.command20.wind_direction == NonNasaWindDirection::Vertical) ||
                                                    (nonpacket_.command20.wind_direction == NonNasaWindDirection::FourWay));
                 }
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd23)
+            {
+                // Cmd23 comes from an indoor unit and tells which option is active. Read only: no
+                // control message is known that sets these options. Only one alt mode can be shown,
+                // WindFree wins over Quiet, Quiet over Fast.
+                AltMode altmode = ALT_MODE_NONE;
+                if (nonpacket_.command23.windfree)
+                    altmode = ALT_MODE_WINDFREE;
+                else if (nonpacket_.command23.quiet)
+                    altmode = ALT_MODE_QUIET;
+                else if (nonpacket_.command23.fast)
+                    altmode = ALT_MODE_FAST;
+                last_altmodes_[nonpacket_.src] = altmode;
+                target->set_altmode(nonpacket_.src, altmode);
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdC0)
             {
