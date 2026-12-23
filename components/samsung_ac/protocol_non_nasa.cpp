@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <set>
 #include <cmath>
 #include <string>
 #include <inttypes.h>
@@ -67,6 +68,10 @@ namespace esphome
         };
 
         std::map<std::string, CumulativeEnergyTracker> cumulative_energy_trackers_;
+
+        // Indoor units that send Cmd2F. Their room and pipe temperatures are published from it
+        // (0.1 degree) and no longer from Cmd20 (whole degrees), so the values don't jump between both.
+        std::set<std::string> cmd2f_sources_;
 
         // Energy calculation constants
         // MIN_DELTA_MS: Minimum time delta between energy updates (100ms)
@@ -371,6 +376,15 @@ namespace esphome
             return str;
         }
 
+        std::string NonNasaCommand2F::to_string()
+        {
+            std::string str;
+            str += "room_temp:" + std::to_string(room_temp) + "; ";
+            str += "pipe_in:" + std::to_string(pipe_in) + "; ";
+            str += "pipe_out:" + std::to_string(pipe_out);
+            return str;
+        }
+
         std::string NonNasaCommandC0::to_string()
         {
             std::string str;
@@ -451,6 +465,11 @@ namespace esphome
             case NonNasaCommand::Cmd20:
             {
                 str += "command20:{" + command20.to_string() + "}";
+                break;
+            }
+            case NonNasaCommand::Cmd2F:
+            {
+                str += "command2F:{" + command2F.to_string() + "}";
                 break;
             }
             case NonNasaCommand::CmdC0:
@@ -548,6 +567,16 @@ namespace esphome
                 if (command20.wind_direction == (NonNasaWindDirection)0)
                     command20.wind_direction = NonNasaWindDirection::Stop;
 
+                return {DecodeResultType::Processed, 14};
+
+            case NonNasaCommand::Cmd2F:
+                // Inferred from logs of AR09RXWXCWKNEU units: signed 16 bit values in 0.1 degrees
+                // Celsius. Bytes 6-7, 8-9 and 10-11 follow the room, pipe in and pipe out
+                // temperatures of Cmd20. Bytes 4-5 are the target the unit itself works with (the
+                // set temperature plus an offset while heating) and are not used.
+                command2F.room_temp = (float)(int16_t)((data[6] << 8) | data[7]) / 10;
+                command2F.pipe_in = (float)(int16_t)((data[8] << 8) | data[9]) / 10;
+                command2F.pipe_out = (float)(int16_t)((data[10] << 8) | data[11]) / 10;
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdC0:
@@ -1026,10 +1055,15 @@ namespace esphome
                 // These are sensor readings and should always be published, regardless of pending control messages
                 // Compare to CmdC0 and Cmd8D handlers which explicitly do not check for pending control messages
                 // Cast to int8_t first to preserve sign (uint8_t wraps negative values), then to float
-                float pipe_in_temp = nonpacket_.command20.pipe_in.to_celsius();
-                float pipe_out_temp = nonpacket_.command20.pipe_out.to_celsius();
-                target->set_indoor_eva_in_temperature(nonpacket_.src, pipe_in_temp);
-                target->set_indoor_eva_out_temperature(nonpacket_.src, pipe_out_temp);
+                // Units that send Cmd2F report these temperatures there with a finer resolution
+                const bool has_cmd2f = cmd2f_sources_.count(nonpacket_.src) > 0;
+                if (!has_cmd2f)
+                {
+                    float pipe_in_temp = nonpacket_.command20.pipe_in.to_celsius();
+                    float pipe_out_temp = nonpacket_.command20.pipe_out.to_celsius();
+                    target->set_indoor_eva_in_temperature(nonpacket_.src, pipe_in_temp);
+                    target->set_indoor_eva_out_temperature(nonpacket_.src, pipe_out_temp);
+                }
 
                 if (!pending_control_message)
                 {
@@ -1039,7 +1073,8 @@ namespace esphome
                     target->set_water_outlet_target(nonpacket_.src, false);
                     // TODO
                     target->set_target_water_temperature(nonpacket_.src, false);
-                    target->set_room_temperature(nonpacket_.src, nonpacket_.command20.room_temp.to_celsius());
+                    if (!has_cmd2f)
+                        target->set_room_temperature(nonpacket_.src, nonpacket_.command20.room_temp.to_celsius());
                     target->set_power(nonpacket_.src, nonpacket_.command20.power);
                     // TODO
                     target->set_water_heater_power(nonpacket_.src, false);
@@ -1057,6 +1092,15 @@ namespace esphome
                                                (nonpacket_.command20.wind_direction == NonNasaWindDirection::Vertical) ||
                                                    (nonpacket_.command20.wind_direction == NonNasaWindDirection::FourWay));
                 }
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd2F)
+            {
+                // Cmd2F comes from an indoor unit and repeats the temperatures of Cmd20 in 0.1 degrees.
+                // Sensor readings, published regardless of pending control messages.
+                cmd2f_sources_.insert(nonpacket_.src);
+                target->set_room_temperature(nonpacket_.src, nonpacket_.command2F.room_temp);
+                target->set_indoor_eva_in_temperature(nonpacket_.src, nonpacket_.command2F.pipe_in);
+                target->set_indoor_eva_out_temperature(nonpacket_.src, nonpacket_.command2F.pipe_out);
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdC0)
             {
