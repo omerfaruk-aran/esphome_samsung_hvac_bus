@@ -49,3 +49,18 @@ On supported indoor units, message `2F` reports room, evaporator inlet and evapo
 - If a valid reading for a particular sensor has not arrived for 60 seconds, that sensor falls back to message `20` until valid `2F` data returns.
 - Invalid values are ignored independently for each sensor.
 - The target temperature still comes from message `20`; units that never send `2F` retain their existing behaviour.
+
+### Power and energy on NonNASA units
+
+NonNASA outdoor units report their power in different messages, and some do not report it at all. The source is chosen with `non_nasa_power_source` (default `auto`):
+
+| Source | What it is |
+|---|---|
+| `cmd8d` | The power message of units that send one. |
+| `cmda5` | The unit's own input power in W, renewed once a minute (seen on an AJ080RCJ4EG multi-split, which never sends `8d`). |
+| `cmdf3` | **An estimate**: the mains current of message `f3` times `non_nasa_mains_voltage` (default 230 V), reduced at low load (see below). |
+
+- With `auto` the first of `cmd8d`, `cmda5`, `cmdf3` that the unit sends is used. If that message stops for 3 minutes, the next one takes over; energy keeps counting on the same counter, so nothing is counted twice.
+- The `cmdf3` figure is not a measured power. Checked against a sub-meter on an AJ080RCJ4EG multi split and an AR12RXWXCWKX single split: the `f3` current is the mains current within 0.1 A from 2.7 to 11.4 A, and from 3 A up current times mains voltage is the real power within 3 %. At low load these units do not correct their power factor and only part of current times voltage is real power: about 0.72 at 2.2 A (eleven hours on one unit) and 0.80 at 2.3 A (another user's unit against a whole-house meter). The estimate uses 0.72 up to 2.2 A and a straight line from there to the full product at 2.8 A. Over a night at 2.2 A the plain product was 35 % above the unit's own energy counter, the corrected figure within 5 %. Other models may switch at another current: compare with a meter before you rely on it.
+- Set `non_nasa_mains_voltage` to your usual mains voltage: the estimate scales with it (230 V reads 5 % low at 242 V).
+- Some units (seen on single splits with AR12RXWXCWKNEU indoor units) send an `8d` that holds the indoor unit's state instead of power (byte 4 power and mode, bytes 7-8 room temperature), no `a5`, and no voltage in `f3`. `auto` recognises that `8d` and leaves it out, so such a unit reports from `f3`. If a unit shows power readings that make no sense, name the source with `non_nasa_power_source`.

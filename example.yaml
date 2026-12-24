@@ -56,6 +56,21 @@ samsung_ac:
   # This increases bus traffic slightly; disable if you don't need idle telemetry.
   non_nasa_keepalive: true
 
+  # (Non-NASA only) Which message the outdoor power and energy are taken from.
+  #   auto  (default) the first of Cmd8D, CmdA5 and CmdF3 that the unit sends; if a source stops for
+  #         3 minutes the next one takes over.
+  #   cmd8d the power message of units that send one.
+  #   cmda5 the unit's own input power in W (seen on an AJ080RCJ4EG multi-split).
+  #   cmdf3 an ESTIMATE: mains current x non_nasa_mains_voltage, reduced below 2.8 A where the units
+  #         measured do not correct their power factor. Not a measured power: compare it with a
+  #         real meter before you rely on it.
+  # Some units (seen on single splits with AR12RXWXCWKNEU indoor units) send a Cmd8D that holds
+  # the indoor unit's state instead of power and no CmdA5: auto leaves that Cmd8D out and uses
+  # CmdF3. If your power readings make no sense, name the source here.
+  #non_nasa_power_source: auto
+  # (Non-NASA only) Mains voltage in V for the CmdF3 power estimate. Default 230.
+  #non_nasa_mains_voltage: 230
+
   # (Non-NASA only) Optional TX delay before sending frames (in milliseconds).
   # Use this if you see unstable communication (missed responses / collisions) on the bus.
   # 0 = no delay (send immediately). Recommended tuning range: 10–50 ms; 30 ms is a safe starting point.
@@ -259,6 +274,7 @@ samsung_ac:
       outdoor_operation_heatcool:
         name: "ODU Heat/Cool"  # Displays whether the outdoor unit is in heating or cooling mode
 
+      # On Non-NASA units the source depends on non_nasa_power_source; from CmdF3 it is an estimate.
       # This sensor measures the instantaneous power consumption of the outdoor unit in Watts.
       # The captured value represents the current power draw of the outdoor HVAC components, helping track energy usage patterns.
       outdoor_instantaneous_power:

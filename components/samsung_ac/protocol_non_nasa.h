@@ -142,6 +142,15 @@ namespace esphome
             float inverter_current_a = 0;
             float inverter_voltage_v = 0;
             float inverter_power_w = 0;
+            // False when the message holds the state of the indoor unit instead (seen on single splits)
+            bool holds_power = true;
+
+            std::string to_string();
+        };
+
+        struct NonNasaCommandA5 // from outdoor unit
+        {
+            uint16_t input_power_w = 0;
 
             std::string to_string();
         };
@@ -186,6 +195,7 @@ namespace esphome
             Cmd2F = 0x2f,
             Cmd54 = 0x54,
             Cmd8D = 0x8d,
+            CmdA5 = 0xa5,
             CmdC0 = 0xc0,
             CmdC1 = 0xc1,
             CmdC6 = 0xc6,
@@ -213,6 +223,7 @@ namespace esphome
                 NonNasaCommand2F command2F;
                 NonNasaCommandRaw command54; // Control message ack
                 NonNasaCommand8D command8D;
+                NonNasaCommandA5 commandA5;
                 NonNasaCommandC0 commandC0;
                 NonNasaCommandC1 commandC1;
                 NonNasaCommandC6 commandC6;
