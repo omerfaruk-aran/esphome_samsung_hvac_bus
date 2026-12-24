@@ -189,8 +189,8 @@ static void test_8d_without_power()
     assert(near(target.last_set_outdoor_current_value, 21.1f)); // byte 8 (d3) read as current
 }
 
-// Below 2.3 A the units measured do not correct their power factor: 0.72 of current times
-// voltage is real power there, all of it from 3.0 A, a straight line between
+// Up to 2.2 A the units measured do not correct their power factor: 0.72 of current times
+// voltage is real power there, all of it from 2.8 A, a straight line between
 static void test_f3_low_load()
 {
     cout << "test_f3_low_load" << endl;
@@ -200,13 +200,13 @@ static void test_f3_low_load()
     test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0x00, 0x00, 0x00}), target);
     assert(near(target.last_set_outdoor_current_value, 22.0f));
     assert(near(target.last_set_outdoor_instantaneous_power_value, 2.2f * 230.0f * 0.72f));
-    // 2.3 A is still on the low side, 3.0 A is not, 2.65 A is half way
-    test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 23, 0x00, 0x00, 0x00}), target);
-    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.3f * 230.0f * 0.72f));
+    // 2.5 A is half way up the line (0.86), 2.8 A and 3.0 A are at the full product
+    test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 25, 0x00, 0x00, 0x00}), target);
+    assert(fabs(target.last_set_outdoor_instantaneous_power_value - 2.5f * 230.0f * 0.86f) < 0.05f);
+    test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 28, 0x00, 0x00, 0x00}), target);
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.8f * 230.0f));
     test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 30, 0x00, 0x00, 0x00}), target);
     assert(near(target.last_set_outdoor_instantaneous_power_value, 3.0f * 230.0f));
-    test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 26, 0x00, 0x00, 0x00}), target);
-    assert(fabs(target.last_set_outdoor_instantaneous_power_value - 2.6f * 230.0f * 0.84f) < 0.05f);
     // stopped: 0 A, 0 W
     test_process_data(frame(0xce, 0x00, 0xf3, {0x64, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00}), target);
     assert(near(target.last_set_outdoor_instantaneous_power_value, 0.0f));

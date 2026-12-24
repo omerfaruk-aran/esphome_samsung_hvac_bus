@@ -152,12 +152,14 @@ namespace esphome
 
         // Share of current times mains voltage that is real power, for the estimate from CmdF3.
         // Measured on an AJ080RCJ4EG multi split and on an AR12RXWXCWKX single split against a
-        // sub-meter and the units' own figures: about 0.72 up to 2.3 A, 1.0 from 3.0 A (within 3 %
-        // up to 11.4 A). At low load these units do not correct their power factor. Between the two
-        // points nothing steady was measured, so a straight line is used there.
+        // sub-meter and the units' own figures, and by another user on a third unit: about 0.72 up
+        // to 2.2 A (eleven hours at that current), 0.80 at 2.3 A, 1.0 from 3.0 A (within 3 % up to
+        // 11.4 A). At low load these units do not correct their power factor. Between 2.3 and
+        // 3.0 A nothing steady was measured; the straight line from 2.2 to 2.8 A fits the points
+        // on both sides.
         const float F3_LOW_LOAD_POWER_FACTOR = 0.72f;
-        const float F3_LOW_LOAD_BELOW_A = 2.3f;
-        const float F3_FULL_POWER_FACTOR_FROM_A = 3.0f;
+        const float F3_LOW_LOAD_BELOW_A = 2.2f;
+        const float F3_FULL_POWER_FACTOR_FROM_A = 2.8f;
 
         static float f3_power_factor(float current_a)
         {

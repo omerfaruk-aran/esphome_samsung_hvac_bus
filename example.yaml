@@ -61,7 +61,7 @@ samsung_ac:
   #         3 minutes the next one takes over.
   #   cmd8d the power message of units that send one.
   #   cmda5 the unit's own input power in W (seen on an AJ080RCJ4EG multi-split).
-  #   cmdf3 an ESTIMATE: mains current x non_nasa_mains_voltage, reduced below 3 A where the units
+  #   cmdf3 an ESTIMATE: mains current x non_nasa_mains_voltage, reduced below 2.8 A where the units
   #         measured do not correct their power factor. Not a measured power: compare it with a
   #         real meter before you rely on it.
   # Some units (seen on single splits with AR12RXWXCWKNEU indoor units) send a Cmd8D that holds

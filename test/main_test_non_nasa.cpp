@@ -643,7 +643,7 @@ void test_cmdf3_decoded_and_published()
     assert(target.last_set_outdoor_voltage_address == "ca");
     assert(std::abs(target.last_set_outdoor_voltage_value - 172.0f) < 0.01f);
     assert(target.last_set_outdoor_instantaneous_power_address == "ca");
-    assert(std::abs(target.last_set_outdoor_instantaneous_power_value - 460.0f) < 0.01f); // 2.5 A * 230 V * 0.8 (low load)
+    assert(std::abs(target.last_set_outdoor_instantaneous_power_value - 494.5f) < 0.01f); // 2.5 A * 230 V * 0.86 (low load)
     
     // Verify nothing else is set and nothing is sent
     assert(target.last_set_power_address.empty());
@@ -661,7 +661,7 @@ void test_cmdf3_decoded_and_published()
     assert(std::abs(decoded_packet.commandF3.inverter_total_capacity_requirement_kw - 5.0f) < 0.01f);
     assert(std::abs(decoded_packet.commandF3.inverter_current_a - 2.5f) < 0.01f);
     assert(std::abs(decoded_packet.commandF3.inverter_voltage_v - 172.0f) < 0.01f);
-    assert(std::abs(decoded_packet.commandF3.inverter_power_w - 460.0f) < 0.01f); // 2.5 A * 230 V (default non_nasa_mains_voltage) * 0.8 (low load)
+    assert(std::abs(decoded_packet.commandF3.inverter_power_w - 494.5f) < 0.01f); // 2.5 A * 230 V (default non_nasa_mains_voltage) * 0.86 (low load)
 }
 
 void test_cmdc1_decoded_but_not_processed()
