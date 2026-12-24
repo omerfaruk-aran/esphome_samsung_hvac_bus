@@ -40,7 +40,7 @@ static void reset(uint32_t now)
 }
 
 // Unit c8 sends CmdF3 only: current and DC link voltage are published, the power is the
-// current times the configured mains voltage
+// current times the configured mains voltage (at 6.7 A all of it is real power)
 static void test_f3_alone()
 {
     cout << "test_f3_alone" << endl;
@@ -150,8 +150,69 @@ static void test_fallback_after_timeout()
     assert(near(target.last_set_outdoor_instantaneous_power_value, 120.0f));
 }
 
-// Unit cc is a single split whose Cmd8D holds the state of the indoor unit, not power, and keeps
-// coming, so a timeout never helps. Its CmdF3 has no voltage and it never sends CmdA5.
+// Unit cd is a single split whose Cmd8D holds the state of the indoor unit, not power, and keeps
+// coming. Its CmdF3 has no voltage and it never sends CmdA5. With auto that Cmd8D is left out
+// and CmdF3 is the source from its first message.
+static void test_8d_without_power()
+{
+    cout << "test_8d_without_power" << endl;
+    DebugTarget target;
+    reset(1000);
+    target.last_set_outdoor_voltage_address = "";
+    // logged: heating (81), stopped (01), cooling (82), and 22, each with room and pipe temperature
+    const vector<vector<uint8_t>> states = {
+        {0x81, 0x00, 0x00, 0x00, 0xd3, 0x01, 0x0e, 0x00},
+        {0x01, 0x00, 0x00, 0x00, 0xee, 0x01, 0x70, 0x00},
+        {0x82, 0x04, 0x00, 0x00, 0xf4, 0x00, 0xf0, 0x00},
+        {0x22, 0x00, 0x00, 0x00, 0xd8, 0x00, 0xd2, 0x00},
+    };
+    for (const auto &state : states)
+    {
+        test_process_data(frame(0xcd, 0xf0, 0x8d, state), target);
+        assert(target.last_set_outdoor_instantaneous_power_address != "cd");
+        assert(target.last_set_outdoor_current_address != "cd");
+        assert(target.last_set_outdoor_voltage_address != "cd");
+    }
+    // logged at 76 Hz: 4.1 A
+    test_process_data(frame(0xcd, 0x00, 0xf3, {0x4c, 0x1e, 0x02, 0x41, 0x29, 0x00, 0x00, 0x00}), target);
+    assert(target.last_set_outdoor_instantaneous_power_address == "cd");
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 4.1f * 230.0f));
+    assert(near(target.last_set_outdoor_current_value, 41.0f));
+
+    // The same message keeps coming and changes nothing
+    test_process_data(frame(0xcd, 0xf0, 0x8d, states[0]), target);
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 4.1f * 230.0f));
+
+    // non_nasa_power_source: cmd8d still takes every Cmd8D as power
+    non_nasa_power_source = NonNasaPowerSource::Cmd8D;
+    test_process_data(frame(0xcd, 0xf0, 0x8d, states[0]), target);
+    assert(near(target.last_set_outdoor_current_value, 21.1f)); // byte 8 (d3) read as current
+}
+
+// Below 2.3 A the units measured do not correct their power factor: 0.72 of current times
+// voltage is real power there, all of it from 3.0 A, a straight line between
+static void test_f3_low_load()
+{
+    cout << "test_f3_low_load" << endl;
+    DebugTarget target;
+    reset(1000);
+    // logged at 47 Hz, where the unit stayed for eleven hours: 2.2 A
+    test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0x00, 0x00, 0x00}), target);
+    assert(near(target.last_set_outdoor_current_value, 22.0f));
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.2f * 230.0f * 0.72f));
+    // 2.3 A is still on the low side, 3.0 A is not, 2.65 A is half way
+    test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 23, 0x00, 0x00, 0x00}), target);
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.3f * 230.0f * 0.72f));
+    test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 30, 0x00, 0x00, 0x00}), target);
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 3.0f * 230.0f));
+    test_process_data(frame(0xce, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 26, 0x00, 0x00, 0x00}), target);
+    assert(fabs(target.last_set_outdoor_instantaneous_power_value - 2.6f * 230.0f * 0.84f) < 0.05f);
+    // stopped: 0 A, 0 W
+    test_process_data(frame(0xce, 0x00, 0xf3, {0x64, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00}), target);
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 0.0f));
+}
+
+// Unit cc is the same kind of single split with the source named in the configuration:
 // non_nasa_power_source: cmdf3 makes CmdF3 the source and leaves Cmd8D alone.
 static void test_forced_f3()
 {
@@ -185,6 +246,8 @@ int main()
     test_a5_over_f3();
     test_8d_wins();
     test_fallback_after_timeout();
+    test_8d_without_power();
+    test_f3_low_load();
     test_forced_f3();
     cout << "all Non-NASA power tests passed" << endl;
 }

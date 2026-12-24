@@ -142,6 +142,8 @@ namespace esphome
             float inverter_current_a = 0;
             float inverter_voltage_v = 0;
             float inverter_power_w = 0;
+            // False when the message holds the state of the indoor unit instead (seen on single splits)
+            bool holds_power = true;
 
             std::string to_string();
         };

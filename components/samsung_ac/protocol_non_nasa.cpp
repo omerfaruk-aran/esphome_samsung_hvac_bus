@@ -122,7 +122,7 @@ namespace esphome
         // energy is not counted twice. With non_nasa_power_source: auto that is the first of Cmd8D,
         // CmdA5 and CmdF3 that arrived within POWER_SOURCE_TIMEOUT_MS; the timeout is three times
         // the slowest interval seen (CmdA5 is renewed once a minute). Units exist whose Cmd8D holds
-        // other data than power; for them the source must be chosen in the configuration.
+        // other data than power; auto leaves such a Cmd8D out (see the decoding of Cmd8D).
         struct PowerSources
         {
             uint32_t at[4] = {0, 0, 0, 0}; // indexed by NonNasaPowerSource
@@ -148,6 +148,25 @@ namespace esphome
                     return false; // a source that comes first still reports
             }
             return true;
+        }
+
+        // Share of current times mains voltage that is real power, for the estimate from CmdF3.
+        // Measured on an AJ080RCJ4EG multi split and on an AR12RXWXCWKX single split against a
+        // sub-meter and the units' own figures: about 0.72 up to 2.3 A, 1.0 from 3.0 A (within 3 %
+        // up to 11.4 A). At low load these units do not correct their power factor. Between the two
+        // points nothing steady was measured, so a straight line is used there.
+        const float F3_LOW_LOAD_POWER_FACTOR = 0.72f;
+        const float F3_LOW_LOAD_BELOW_A = 2.3f;
+        const float F3_FULL_POWER_FACTOR_FROM_A = 3.0f;
+
+        static float f3_power_factor(float current_a)
+        {
+            if (current_a <= F3_LOW_LOAD_BELOW_A)
+                return F3_LOW_LOAD_POWER_FACTOR;
+            if (current_a >= F3_FULL_POWER_FACTOR_FROM_A)
+                return 1.0f;
+            return F3_LOW_LOAD_POWER_FACTOR + (1.0f - F3_LOW_LOAD_POWER_FACTOR) * (current_a - F3_LOW_LOAD_BELOW_A) /
+                                                  (F3_FULL_POWER_FACTOR_FROM_A - F3_LOW_LOAD_BELOW_A);
         }
 
         static bool update_cumulative_energy_tracker(CumulativeEnergyTracker &tracker, float current_power_w, uint32_t now);
@@ -741,6 +760,13 @@ namespace esphome
                 command8D.inverter_current_a = (float)data[8] / 10;                                              // Current in Amps (raw value / 10)
                 command8D.inverter_voltage_v = (float)data[10] * 2;                                              // Voltage in Volts (raw value * 2)
                 command8D.inverter_power_w = command8D.inverter_current_a * 0.1f * command8D.inverter_voltage_v; // Power in Watts
+                // The outdoor units of some single splits (seen with AR12RXWXCWKNEU indoor units and
+                // reported by another user) send a Cmd8D with the state of the indoor unit instead:
+                // byte 4 power and mode (81, 82, 01, 02, 22), byte 5 fan, bytes 7-8 room and 9-10 pipe
+                // temperature in 0.1 degrees, bytes 6 and 11 always 0. Read as power that gives random
+                // figures. No sample of a Cmd8D with power was available to compare with, so only this
+                // pattern is taken as the other variant.
+                command8D.holds_power = !((data[4] & 0x07) != 0 && data[6] == 0 && data[11] == 0);
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdA5:
@@ -774,11 +800,12 @@ namespace esphome
                 commandF3.inverter_total_capacity_requirement_kw = (float)data[5] / 10;
                 commandF3.inverter_current_a = (float)data[8] / 10;
                 commandF3.inverter_voltage_v = (float)data[9] * 2;
-                // An estimate: the current times the configured mains voltage. On an AJ080RCJ4EG that
-                // product matched the unit's own figure (CmdA5) within 10 %, while the current times
-                // the voltage of this message, the DC link of the inverter, was about 30 % above it:
-                // the current is apparently measured on the mains side. Some units leave the voltage 0.
-                commandF3.inverter_power_w = commandF3.inverter_current_a * non_nasa_mains_voltage;
+                // An estimate: the current times the configured mains voltage, times the share of it
+                // that is real power at that current. The current is the mains current (within 0.1 A
+                // of a sub-meter from 2.7 to 11.4 A); the voltage of this message is the DC link of
+                // the inverter, about 1.3 times the mains voltage, and some units leave it 0.
+                commandF3.inverter_power_w = commandF3.inverter_current_a * non_nasa_mains_voltage *
+                                             f3_power_factor(commandF3.inverter_current_a);
                 return {DecodeResultType::Processed, 14};
 
             default:
@@ -1294,9 +1321,11 @@ namespace esphome
                 // Outdoor power/energy updates are independent status data and should always be processed.
                 // Note: Following NASA protocol approach - publish raw current value, sensor filter will apply.
                 // With non_nasa_power_source set to another message, Cmd8D is not a power message
-                // for this installation (some units send other data in it) and is left alone.
+                // for this installation and is left alone. A Cmd8D that holds the state of the indoor
+                // unit is no power source either, unless the configuration names Cmd8D.
                 const uint32_t now = millis();
-                if (power_source_active(nonpacket_.src, NonNasaPowerSource::Cmd8D, now))
+                if ((nonpacket_.command8D.holds_power || non_nasa_power_source == NonNasaPowerSource::Cmd8D) &&
+                    power_source_active(nonpacket_.src, NonNasaPowerSource::Cmd8D, now))
                 {
                     target->set_outdoor_current(nonpacket_.src, nonpacket_.command8D.inverter_current_a);
                     target->set_outdoor_voltage(nonpacket_.src, nonpacket_.command8D.inverter_voltage_v);
