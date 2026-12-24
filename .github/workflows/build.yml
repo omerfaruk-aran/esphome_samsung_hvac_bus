@@ -55,6 +55,8 @@ jobs:
       run: sh test/build_and_run.sh test/main_test_nasa_display.cpp
     - name: Non-NASA queue tests
       run: sh test/test_non_nasa_queue.sh
+    - name: Non-NASA error code tests
+      run: sh test/test_non_nasa_error_code.sh
     - name: Non-NASA temperature tests
       run: sh test/test_non_nasa_temperatures.sh
     - name: Non-NASA alt mode tests
