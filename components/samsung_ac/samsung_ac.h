@@ -113,6 +113,11 @@ namespace esphome
         non_nasa_mains_voltage = value;
       }
 
+      void set_non_nasa_energy_counter(bool value)
+      {
+        non_nasa_energy_counter = value;
+      }
+
       void set_non_nasa_tx_delay_ms(uint16_t value)
       {
         non_nasa_tx_delay_ms = value;
