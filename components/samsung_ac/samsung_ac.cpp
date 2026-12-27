@@ -251,6 +251,7 @@ namespace esphome
       if (this->flow_control_pin_ != nullptr) {
         LOGD("switching flow_control_pin to write");
         this->flow_control_pin_->digital_write(true);
+        delayMicroseconds(2000);
       }
     }
 
