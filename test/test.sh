@@ -8,3 +8,4 @@ cd "$(dirname "$0")/.." || exit 1
 ./test/test_non_nasa_error_code.sh
 ./test/test_non_nasa_temperatures.sh
 ./test/test_non_nasa_altmode.sh
+./test/test_non_nasa_power.sh

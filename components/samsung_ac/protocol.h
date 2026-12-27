@@ -13,6 +13,18 @@ namespace esphome
         extern bool non_nasa_keepalive;
         extern uint16_t non_nasa_tx_delay_ms;
 
+        // Which message the power and energy of a Non-NASA outdoor unit are taken from
+        enum class NonNasaPowerSource : uint8_t
+        {
+            Auto = 0, // the first of Cmd8D, CmdA5, CmdF3 that the unit currently sends
+            Cmd8D = 1,
+            CmdA5 = 2,
+            CmdF3 = 3,
+        };
+        extern NonNasaPowerSource non_nasa_power_source;
+        // Mains voltage for the power estimate from the CmdF3 current
+        extern float non_nasa_mains_voltage;
+
         enum class DecodeResultType
         {
             Fill = 1,
