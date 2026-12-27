@@ -612,16 +612,18 @@ void test_cmd54_control_ack()
     assert(packet.dst == "d0");
 }
 
-void test_cmdf3_decoded_but_not_processed()
+void test_cmdf3_decoded_and_published()
 {
-    std::cout << "test_cmdf3_decoded_but_not_processed" << std::endl;
+    std::cout << "test_cmdf3_decoded_and_published" << std::endl;
     
     DebugTarget target;
     
     // Build CmdF3 packet
     // CmdF3 structure: inverter_max_frequency_hz (byte 4), inverter_total_capacity_requirement_kw (byte 5 / 10),
     // inverter_current_a (byte 8 / 10), inverter_voltage_v (byte 9 * 2), inverter_power_w (calculated)
-    auto packet = build_packet(0xc8, 0x00, 0xf3, [](std::vector<uint8_t> &data) {
+    // With non_nasa_power_source: auto, CmdF3 reports only while neither Cmd8D nor CmdA5 came from
+    // the same unit. Other tests send Cmd8D from c8, so this one has an outdoor address of its own.
+    auto packet = build_packet(0xca, 0x00, 0xf3, [](std::vector<uint8_t> &data) {
         data[4] = 100; // inverter_max_frequency_hz
         data[5] = 50;  // inverter_total_capacity_requirement_kw = 50/10 = 5.0 kW
         data[8] = 25;  // inverter_current_a = 25/10 = 2.5 A
@@ -631,14 +633,22 @@ void test_cmdf3_decoded_but_not_processed()
     test_process_data(packet_to_hex(packet), target);
     
     // Verify address is registered
-    assert(target.last_register_address == "c8");
+    assert(target.last_register_address == "ca");
     
-    // Verify NO target methods are called (CmdF3 has no handler in process_non_nasa_packet)
+    // Verify the current (raw value, the sensor's default filter multiplies it by 0.1), the DC link
+    // voltage and the power estimate are published; test/main_test_non_nasa_power.cpp covers the
+    // choice between Cmd8D, CmdA5 and CmdF3
+    assert(target.last_set_outdoor_current_address == "ca");
+    assert(std::abs(target.last_set_outdoor_current_value - 25.0f) < 0.01f);
+    assert(target.last_set_outdoor_voltage_address == "ca");
+    assert(std::abs(target.last_set_outdoor_voltage_value - 172.0f) < 0.01f);
+    assert(target.last_set_outdoor_instantaneous_power_address == "ca");
+    assert(std::abs(target.last_set_outdoor_instantaneous_power_value - 494.5f) < 0.01f); // 2.5 A * 230 V * 0.86 (low load)
+    
+    // Verify nothing else is set and nothing is sent
     assert(target.last_set_power_address.empty());
     assert(target.last_set_error_code_address.empty());
     assert(target.last_set_outdoor_temperature_address.empty());
-    assert(target.last_set_outdoor_current_address.empty());
-    assert(target.last_set_outdoor_voltage_address.empty());
     assert(target.last_publish_data.empty());
     
     // Verify packet decoding works
@@ -651,7 +661,7 @@ void test_cmdf3_decoded_but_not_processed()
     assert(std::abs(decoded_packet.commandF3.inverter_total_capacity_requirement_kw - 5.0f) < 0.01f);
     assert(std::abs(decoded_packet.commandF3.inverter_current_a - 2.5f) < 0.01f);
     assert(std::abs(decoded_packet.commandF3.inverter_voltage_v - 172.0f) < 0.01f);
-    assert(std::abs(decoded_packet.commandF3.inverter_power_w - 43.0f) < 0.01f); // 2.5 * 0.1 * 172 = 43W
+    assert(std::abs(decoded_packet.commandF3.inverter_power_w - 494.5f) < 0.01f); // 2.5 A * 230 V (default non_nasa_mains_voltage) * 0.86 (low load)
 }
 
 void test_cmdc1_decoded_but_not_processed()
@@ -1964,7 +1974,7 @@ int main(int argc, char *argv[])
     // High priority: CmdC6, Cmd54, CmdF3 tests
     test_cmdc6_control_status();
     test_cmd54_control_ack();
-    test_cmdf3_decoded_but_not_processed();
+    test_cmdf3_decoded_and_published();
     
     // Medium priority: CmdC1 and CmdF1 tests
     test_cmdc1_decoded_but_not_processed();
