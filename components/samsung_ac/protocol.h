@@ -2,6 +2,7 @@
 
 #include <set>
 #include <functional>
+#include <map>
 #include <utility>
 #include "esphome/core/optional.h"
 #include "util.h"
@@ -149,6 +150,7 @@ namespace esphome
             optional<bool> silence_mode;
             optional<bool> filter_reset;
             optional<bool> water_heater_power;
+            std::map<uint16_t, uint16_t> custom_enums;
             optional<Mode> mode;
             optional<WaterHeaterMode> waterheatermode;
             optional<float> target_temp;
