@@ -926,6 +926,8 @@ namespace esphome
             data[5] = room_temp.encode();
             data[6] = (target_temp.encode() & 31U) | encode_request_fanspeed(fanspeed);
             data[7] = (uint8_t)encode_request_mode(mode);
+            if (filter_reset)
+                data[7] |= 0x20; // clears the filter counter (Cmd1C page 2) and the filter warning
             data[8] = !power ? (uint8_t)0xC0 : (uint8_t)0xF0;
             data[8] |= (individual ? 6U : 4U);
             data[9] = (uint8_t)0x21;
@@ -1022,6 +1024,9 @@ namespace esphome
 
             if (request.swing_mode)
                 queued.swing_mode = request.swing_mode;
+
+            if (request.filter_reset)
+                queued.filter_reset = request.filter_reset;
         }
 
         Mode nonnasa_mode_to_mode(NonNasaMode value)
@@ -1174,6 +1179,9 @@ namespace esphome
                 nonnasa_requests.remove_if([&](const NonNasaRequestQueueItem &item)
                                            { return item.time_sent > 0 &&
                                                     nonpacket_.src == item.request.dst &&
+                                                    // a filter reset sends the state the unit already reports, so
+                                                    // only its Cmd54 confirms it
+                                                    !item.request.filter_reset &&
                                                     request_matches_command20(item.request, nonpacket_.command20); });
                 size_t after_size = nonnasa_requests.size();
                 if (before_size != after_size)
@@ -1462,6 +1470,8 @@ namespace esphome
                 {
                     NonNasaAcknowledgedRequest &acknowledged = acknowledged_requests_[acknowledged_item->request.dst];
                     acknowledged.request = acknowledged_item->request;
+                    // The reset is done: a follow-up command built on this request must not repeat it
+                    acknowledged.request.filter_reset = false;
                     acknowledged.time = now;
                     acknowledged.cmd20_fields = 0;
                     auto latest = latest_command20s_.find(acknowledged_item->request.dst);
@@ -1504,7 +1514,8 @@ namespace esphome
                 const std::string &address = pair.first;
                 const ProtocolRequest &request = pair.second;
 
-                if (!request.mode && !request.power && !request.target_temp && !request.fan_mode && !request.swing_mode)
+                if (!request.mode && !request.power && !request.target_temp && !request.fan_mode && !request.swing_mode &&
+                    !request.filter_reset)
                     continue;
 
                 NonNasaRequestQueueItem *pending = nullptr;
@@ -1556,6 +1567,9 @@ namespace esphome
 
                 if (request.swing_mode)
                     req.wind_direction = swingmode_to_wind_direction(request.swing_mode.value());
+
+                if (request.filter_reset && request.filter_reset.value())
+                    req.filter_reset = true;
 
                 if (pending != nullptr)
                 {

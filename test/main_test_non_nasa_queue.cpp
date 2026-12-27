@@ -479,6 +479,74 @@ void test_resend_carries_merged_state()
     assert(resent[0] == second[0]);
 }
 
+// Filter reset: the unit's current state with bit 0x20 added to the mode byte. Seen on an
+// AR09NXWSAURNEU: the unit answers with Cmd54 and its filter counter (Cmd1C page 2) returns to 0.
+static ProtocolRequest filter_reset_request()
+{
+    ProtocolRequest r;
+    r.filter_reset = true;
+    return r;
+}
+
+void test_filter_reset()
+{
+    cout << "test_filter_reset" << endl;
+    DebugTarget target;
+    reset(target);
+    test_process_data(cmd20(21, true, NonNasaMode::Heat, NonNasaFanspeed::Low), target);
+
+    publish(target, filter_reset_request());
+    proto()->protocol_update(&target);
+    assert(nonnasa_requests.size() == 1);
+
+    auto frames = poll(target);
+    assert(frames.size() == 1);
+    auto b = hex_to_bytes(frames[0]);
+    assert(b[7] == 0x24); // heat (4) with the filter reset bit
+    assert(b[12] == checksum(b));
+    auto c = decode_b0(frames[0]);
+    assert(c.power && c.temp == 21 && c.fan == 64); // state unchanged
+
+    // A Cmd20 with the same state does not confirm a reset: the request stays and is sent again
+    test_process_data(cmd20(21, true, NonNasaMode::Heat, NonNasaFanspeed::Low), target);
+    assert(nonnasa_requests.size() == 1);
+    advance(4600);
+    proto()->protocol_update(&target);
+    auto resent = poll(target);
+    assert(resent.size() == 1 && resent[0] == frames[0]);
+
+    test_process_data(cmd54_for(resent[0]), target);
+    assert(nonnasa_requests.empty());
+
+    // A command right after the acknowledgement does not repeat the reset
+    publish(target, temp_request(22));
+    proto()->protocol_update(&target);
+    auto next = poll(target);
+    assert(next.size() == 1);
+    assert(hex_to_bytes(next[0])[7] == 0x04);
+    assert(decode_b0(next[0]).temp == 22);
+    test_process_data(cmd54_for(next[0]), target);
+}
+
+// A filter reset pressed together with another change travels in the same control message.
+void test_filter_reset_with_change()
+{
+    cout << "test_filter_reset_with_change" << endl;
+    DebugTarget target;
+    reset(target);
+    test_process_data(cmd20(21, true, NonNasaMode::Heat, NonNasaFanspeed::Low), target);
+
+    publish(target, temp_request(23));
+    publish(target, filter_reset_request());
+    proto()->protocol_update(&target);
+    auto frames = poll(target);
+    assert(frames.size() == 1);
+    assert(hex_to_bytes(frames[0])[7] == 0x24);
+    assert(decode_b0(frames[0]).temp == 23);
+    test_process_data(cmd54_for(frames[0]), target);
+    assert(nonnasa_requests.empty());
+}
+
 int main(int argc, char *argv[])
 {
     at(1000);
@@ -495,6 +563,8 @@ int main(int argc, char *argv[])
     test_non_echo_ack_after_replace();
     test_intermediate_cmd20_keeps_acknowledged_fields();
     test_resend_carries_merged_state();
+    test_filter_reset();
+    test_filter_reset_with_change();
     cout << "ALL NON NASA QUEUE TESTS PASSED" << endl;
     return 0;
 }

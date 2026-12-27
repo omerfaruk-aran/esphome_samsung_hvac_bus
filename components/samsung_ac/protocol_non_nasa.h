@@ -248,6 +248,9 @@ namespace esphome
             NonNasaMode mode = NonNasaMode::Heat;
             bool power = false;
             NonNasaWindDirection wind_direction = NonNasaWindDirection::Stop;
+            // Ask the indoor unit to clear its filter counter and filter warning. The state fields
+            // above are sent unchanged with it.
+            bool filter_reset = false;
 
             std::vector<uint8_t> encode();
             std::string to_string();
