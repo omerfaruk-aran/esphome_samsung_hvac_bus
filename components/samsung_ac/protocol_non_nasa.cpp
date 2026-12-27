@@ -789,7 +789,13 @@ namespace esphome
                 commandF0.outdoor_unit_bldc_fan = data[8] & 0b00000011;
                 // 16 bit, the number the indoor unit displays after the E: 0x022a = 554 was logged
                 // while an AR12RXWXCWKNEU showed E554. Byte 10 alone would read 2.
-                commandF0.outdoor_unit_error_code = ((uint16_t)data[10] << 8) | data[11];
+                // With byte 11 zero the value stays what it was before, byte 10 alone, in case a unit
+                // sends a one-byte code there. No frame of that kind is known; the cost is that the
+                // 16-bit codes 256, 512 and 768 would read 1, 2 and 3.
+                if (data[11] == 0)
+                    commandF0.outdoor_unit_error_code = data[10];
+                else
+                    commandF0.outdoor_unit_error_code = ((uint16_t)data[10] << 8) | data[11];
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdF1:

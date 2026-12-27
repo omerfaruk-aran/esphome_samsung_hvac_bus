@@ -517,6 +517,21 @@ void test_cmdf0_error_code()
     target = DebugTarget();
     test_process_data(packet_to_hex(packet), target);
     assert(target.last_set_error_code_value == 554);
+
+    // Byte 11 zero: byte 10 alone, as before the code was read as 16 bit
+    packet = build_packet(0xc8, 0x00, 0xf0, [](std::vector<uint8_t> &data) {
+        data[4] = 0;
+        data[5] = 0;
+        data[6] = 0;
+        data[7] = 0;
+        data[8] = 0;
+        data[10] = 5;
+        data[11] = 0;
+    });
+
+    target = DebugTarget();
+    test_process_data(packet_to_hex(packet), target);
+    assert(target.last_set_error_code_value == 5);
 }
 
 void test_cmdc6_control_status()

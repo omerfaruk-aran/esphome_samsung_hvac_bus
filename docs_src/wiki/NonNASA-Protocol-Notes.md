@@ -49,7 +49,7 @@ log level at `DEBUG`. The decoded log (`debug_log_messages`) hides bytes the com
 | `2f` | 14 s | *Inferred, checked against `20`:* 16-bit values in 0.1 °C: bytes 4-5 the unit's own working target (set temperature + 3 °C while heating, on every unit of both systems, switched on or off: set 26 gives 29.0; the set temperature itself while cooling; 40.0 while Fast was on), 6-7 room temperature, 8-9 pipe in, 10-11 pipe out. |
 | `40` | 14 s | *Inferred:* the capacity the unit asks of the outdoor unit. Byte 9 = capacity of the unit in its present mode in steps of about 0.117 kW (400 BTU/h): `1b` (27) heating and `15` (21) cooling on units rated 3.2 and 2.5 kW, `1e` (30) in both modes on a unit rated 3.5 kW, `0d` (13) cooling with WindFree. Byte 11: bit `0x40` always set; the low three bits are the level of the request, 0 while the unit asks nothing or gets nothing yet (it turns 7 or 5 about 15 s after the compressor starts). In heating, against the working target of `2f`: 7 while the room is below it (kept up to 0.4 K above it), and for the first five minutes after the unit is switched on whatever the temperature; 5 from the target to 1.5 K above it; 4 from 1.5 to 1.8 K above it; 0 from 1.8 K above, and 5 again once the room has fallen back to the target. One night gave about a hundred such cycles on the four units of the multi split, every threshold within 0.2 K. In cooling 3 (seen with the room 2.3 K or more above the target, on both systems). The outdoor unit counts the whole capacity for 7 and 3, 11/16 of it for 5 and 9/16 for 4: 32, 22 and 18 in `f3` byte 5 for a 3.2 kW unit, and the sum for several units (44 for two at 5, 76 for one at 7 and two at 5, 128 for four at 7). Values 1, 2 and 6 were not seen. Bytes 4 and 8 always `20` and `60`. |
 | `ef` | 14 s | Constant `ff 09 de`. |
-| `1c` | 14 s | Pages, byte 4 = page 0 to 8, one page per message, so each page comes every two minutes. Page 5: bytes 5-6 fan speed in rpm. Page 2: bytes 5 to 7 a number that differs per unit (7232249, 7232382, 7232603 and 7232798 here: serial numbers?). *Inferred:* page 2 bytes 9-10 = filter counter: 10000 on all four units while all four showed the filter alarm, 0 eight minutes after "filter reset" on the remote of one unit and 5 nineteen minutes after that (16 minutes after two more resets). What one count is in time is not known (minutes of running, by the look of it). *Inferred:* pages 7 and 8 hold five 16-bit values that read as decimal digits `0161`, `0559` and `0201` (page 7 bytes 5-6, 7-8, 9-10; page 8 bytes 5-6 and 10-11). E161 (mixed operation: a unit asks for the opposite mode), E559 (indoor unit stopped by an outdoor error) and E201 (communication tracking failed) are Samsung error codes, so this is probably the unit's error history; it did not change during the tests, and which slot is the newest is not known. Pages 1, 3 and 4 are constant and the same on all units (see `21`), 0 and 6 are zero. |
+| `1c` | 14 s | Pages, byte 4 = page 0 to 8, one page per message, so each page comes every two minutes. Page 5: bytes 5-6 fan speed in rpm. Page 2: bytes 5 to 7 a number that differs per unit (7232249, 7232382, 7232603 and 7232798 here: serial numbers?). *Inferred:* page 2 bytes 9-10 = filter counter: 10000 on all four units while all four showed the filter alarm, 0 eight minutes after "filter reset" on the remote of one unit and 5 nineteen minutes after that (16 minutes after two more resets). One count is 0.1 hour of running: the counter rises by 5 for every 30 minutes that the unit is on (single split: six hours without a miss; three units of the multi split after a reset), and on another owner's AR09NXWSAURNEU it read 5570 while the SmartThings app showed 557 h for that unit. The filter alarm comes on at 10000, so after 1000 hours. *Inferred:* pages 7 and 8 hold five 16-bit values that read as decimal digits `0161`, `0559` and `0201` (page 7 bytes 5-6, 7-8, 9-10; page 8 bytes 5-6 and 10-11). E161 (mixed operation: a unit asks for the opposite mode), E559 (indoor unit stopped by an outdoor error) and E201 (communication tracking failed) are Samsung error codes, so this is probably the unit's error history; it did not change during the tests, and which slot is the newest is not known. Pages 1, 3 and 4 are constant and the same on all units (see `21`), 0 and 6 are zero. |
 | `21` | 14 s | Pages, byte 7 = page `40` to `48`, bytes 8 to 11 the data. Constant and the same on all units: pages `40` to `43` hold `93 4a 82 08 11 0c 75 ae 92 17 29 70 51 4d 0a 00`, page `48` `00 7e 00 00`, the rest zero. Pages `41` to `43` are the product option code, see [Option codes](#option-codes). |
 | `28` | 14 s | Pages, byte 4 = page 0 to 3. Pages 0 and 1 repeat parts of the identification of `21` (`11 0c 75 ae 92` and `17 29 70 51 4d`) with byte 11 = 1, in turn with `ff` filler and byte 11 = 2 or 3. Pages 2 and 3 constant. Same on all units. `1c` pages 1 and 3 carry the same bytes again. |
 
@@ -139,7 +139,7 @@ systems (25 000 `f0` messages) bytes 10 and 11 of `f0` are 0.
 
 | Where | What |
 |---|---|
-| `f0` bytes 10-11 | `02 2a` = 554: the code as a 16-bit number, the digits the display shows after the E. Byte 10 alone reads 2. |
+| `f0` bytes 10-11 | `02 2a` = 554: the code as a 16-bit number, the digits the display shows after the E. Byte 10 alone reads 2. This is the only `f0` with an error logged so far; `samsung_ac` keeps byte 10 alone while byte 11 is zero. |
 | `88` | Bytes 5-6 `02 2a`, byte 7 `c8`, the address of the outdoor unit. |
 | `21` page `45` (from the indoor unit) | Bytes 8-9 `02 2a`. |
 | `c0` byte 5 | Bit `0x10`. |
@@ -192,6 +192,11 @@ after a night of 11 h 40 min with both systems heating. The mains voltage was 24
 `samsung_ac` sends `b0` from `d0` when the outdoor unit grants it with `c6`: 4 swing, 5 room
 temperature, 6 set temperature (bits 4 to 0) and fan (bits 7 to 5), 7 mode, 8 power, 9 `21`.
 
+*Reported, not yet tried on the units here:* a `b0` with the unit's current state and bit `0x20`
+set in byte 7 resets the filter counter. On an AR09NXWSAURNEU that was running, the unit answered
+with `54`, the counter in `1c` page 2 went back to 0 and mode, set temperature and fan stayed as
+they were (discussion #78). `samsung_ac` does not send this bit. Not tested with the unit off.
+
 Not found on the bus:
 
 - **Display light, beep, auto clean and Single user.** Toggling them with the remote changed nothing in any message (Single user: one short log).
@@ -200,7 +205,7 @@ Not found on the bus:
   On the single split it shows kWh, the number in `c5` (see [Single split](#single-split)).
 - **A command for WindFree, quiet or sleep.** The state of WindFree is visible (`23`), a command to
   set it is not known. The `a0` command of wired remotes (link above) has the same layout as `b0`
-  and carries sleep, quiet, filter reset and blade position bits; #384 reports that `b0` with extra bits is acknowledged but leaves WindFree unchanged.
+  and carries sleep, quiet, filter reset and blade position bits (the filter reset bit works in `b0`, see above); #384 reports that `b0` with extra bits is acknowledged but leaves WindFree unchanged.
 
 Pressing any button on the infrared remote makes the unit take over the remote's whole state (set
 temperature, fan, mode), so a remote can undo changes made over the bus.

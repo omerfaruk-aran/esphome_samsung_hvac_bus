@@ -29,7 +29,7 @@ Follow these conventions for new code. In existing files, match the surrounding 
 
 Add a regression case when changing behavior. Use the C++ tests for frames and send queues, and the Python tests for schema and code generation.
 
-Run the C++ tests from the repository root with a C++17-capable `g++`. The aggregate script runs all seven suites sequentially:
+Run the C++ tests from the repository root with a C++17-capable `g++`. The aggregate script runs all eight suites sequentially:
 
 ```sh
 sh test/test.sh
@@ -42,6 +42,7 @@ sh test/test_nasa.sh
 sh test/build_and_run.sh test/main_test_nasa_display.cpp
 sh test/test_non_nasa.sh
 sh test/test_non_nasa_queue.sh
+sh test/test_non_nasa_error_code.sh
 sh test/test_non_nasa_temperatures.sh
 sh test/test_non_nasa_altmode.sh
 sh test/test_non_nasa_power.sh

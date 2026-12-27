@@ -11,6 +11,9 @@ static const string CMDF0_NO_ERROR = "32c800f0004c4c4c524000006634";
 // Stopped while the indoor unit displayed E554: bytes 10-11 are 0x022a = 554
 static const string CMDF0_E554 = "32c800f0000000004f40022a1f34";
 
+// Not a logged frame: a code in byte 10 with byte 11 zero keeps the value it had before
+static const string CMDF0_ONE_BYTE = "32c800f000000000004005007d34";
+
 static void feed(DebugTarget &target, const string &hex)
 {
     auto bytes = hex_to_bytes(hex);
@@ -32,6 +35,9 @@ int main(int argc, char *argv[])
 
     feed(target, CMDF0_NO_ERROR);
     assert(target.last_set_error_code_value == 0);
+
+    feed(target, CMDF0_ONE_BYTE);
+    assert(target.last_set_error_code_value == 5);
 
     cout << "all Non-NASA error code tests passed" << endl;
 }
