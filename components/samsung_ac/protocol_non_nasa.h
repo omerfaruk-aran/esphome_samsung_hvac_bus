@@ -266,6 +266,10 @@ namespace esphome
             uint32_t time_sent;
             uint8_t retry_count;
             uint8_t resend_count;
+            // A filter reset on its own changes nothing else: while it waits for its Cmd54 it keeps
+            // carrying the state the unit reports, so that a resend cannot undo a change made with
+            // the remote in the meantime.
+            bool state_from_unit = false;
         };
 
         extern std::list<NonNasaRequestQueueItem> nonnasa_requests;

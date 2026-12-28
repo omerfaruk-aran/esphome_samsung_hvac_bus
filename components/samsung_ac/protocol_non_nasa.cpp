@@ -1212,6 +1212,19 @@ namespace esphome
                 }
                 latest_command20s_[nonpacket_.src] = nonpacket_.command20;
 
+                // A filter reset that is still waiting for its Cmd54 follows the unit's state
+                for (auto &item : nonnasa_requests)
+                {
+                    if (!item.state_from_unit || item.request.dst != nonpacket_.src)
+                        continue;
+                    item.request.room_temp = nonpacket_.command20.room_temp;
+                    item.request.power = nonpacket_.command20.power;
+                    item.request.target_temp = nonpacket_.command20.target_temp;
+                    item.request.fanspeed = nonpacket_.command20.fanspeed;
+                    item.request.mode = nonpacket_.command20.mode;
+                    item.request.wind_direction = nonpacket_.command20.wind_direction;
+                }
+
                 // If a state update comes through after a control message has been sent, but before it
                 // has been acknowledged, it should be ignored. This prevents the UI status bouncing
                 // between states after a command has been issued.
@@ -1521,8 +1534,18 @@ namespace esphome
                 const std::string &address = pair.first;
                 const ProtocolRequest &request = pair.second;
 
-                if (!request.mode && !request.power && !request.target_temp && !request.fan_mode && !request.swing_mode &&
-                    !request.filter_reset)
+                const bool changes_state = request.mode || request.power || request.target_temp || request.fan_mode || request.swing_mode;
+                bool filter_reset = request.filter_reset && request.filter_reset.value();
+
+                // The reset travels in a control message that carries the whole state. Until the unit
+                // has reported its state there is nothing safe to send along with it.
+                if (filter_reset && last_command20s_.find(address) == last_command20s_.end())
+                {
+                    LOGW("Filter reset for %s dropped: the unit has not reported its state yet", address.c_str());
+                    filter_reset = false;
+                }
+
+                if (!changes_state && !filter_reset)
                     continue;
 
                 NonNasaRequestQueueItem *pending = nullptr;
@@ -1575,11 +1598,12 @@ namespace esphome
                 if (request.swing_mode)
                     req.wind_direction = swingmode_to_wind_direction(request.swing_mode.value());
 
-                if (request.filter_reset && request.filter_reset.value())
+                if (filter_reset)
                     req.filter_reset = true;
 
                 if (pending != nullptr)
                 {
+                    pending->state_from_unit = pending->state_from_unit && !changes_state;
                     // Replace the pending request with the merged state and (re)send it
                     pending->request = req;
                     pending->time = millis();
@@ -1595,6 +1619,7 @@ namespace esphome
                 reqItem.time_sent = 0;
                 reqItem.retry_count = 0;
                 reqItem.resend_count = 0;
+                reqItem.state_from_unit = filter_reset && !changes_state;
 
                 // Safety check the length of the queue (in case something is spamming control
                 // requests we don't want the queue to get too large).
