@@ -78,6 +78,8 @@ namespace esphome
         this->flow_control_pin_ = flow_control_pin;
       }
 
+      void set_device_address(const std::string &address);
+
       void set_debug_mqtt(std::string host, int port, std::string username, std::string password)
       {
         debug_mqtt_host = host;

@@ -101,6 +101,51 @@ static void test_encoding()
     assert(decoded.decode(bytes).type == DecodeResultType::Discard);
 }
 
+static void test_configurable_device_address()
+{
+    assert(Address::get_my_address().to_string() == "80.ff.00");
+    Address::set_my_address(Address::parse("62.00.fe"));
+    assert(Address::get_my_address().to_string() == "62.00.fe");
+
+    DisplayTarget target;
+    auto request = Packet::create(Address::parse("20.00.02"), DataType::Request,
+                                  MessageNumber::ENUM_in_operation_power, 1);
+    auto data = request.encode();
+    Packet decoded;
+    assert(decoded.decode(data).type == DecodeResultType::Processed);
+    assert(decoded.sa.to_string() == "62.00.fe");
+
+    auto ack = reply(request, DataType::Ack);
+    ack.da = Address::parse("80.ff.00");
+    receive(target, ack);
+    assert(target.acks == 0);
+    ack.da = Address::parse("62.00.fe");
+    receive(target, ack);
+    assert(target.acks == 1);
+
+    NasaProtocol protocol;
+    protocol.enable_display_light("20.00.02");
+    protocol.protocol_update(&target);
+    auto read = target.last_packet();
+    assert(read.sa.to_string() == "62.00.fe");
+    auto response = reply(read, DataType::Response, 1);
+    response.da = Address::parse("80.ff.00");
+    handle(protocol, target, response);
+    assert(target.confirmed() == 0);
+    response.da = Address::parse("62.00.fe");
+    handle(protocol, target, response);
+    assert(target.confirmed() == 1);
+
+    Address::set_my_address(Address::parse("60.01.a5"));
+    auto other = Packet::create(Address::parse("20.00.02"), DataType::Request,
+                                MessageNumber::ENUM_in_operation_power, 1);
+    auto other_data = other.encode();
+    assert(decoded.decode(other_data).type == DecodeResultType::Processed);
+    assert(decoded.sa.to_string() == "60.01.a5");
+
+    Address::set_my_address(Address::parse("80.ff.00"));
+}
+
 static void test_reads()
 {
     NasaProtocol protocol;
@@ -495,6 +540,7 @@ static void test_wired_sleep_quick_transitions()
 
 int main()
 {
+    test_configurable_device_address();
     test_encoding();
     test_reads();
     test_commands_and_merging();

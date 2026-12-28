@@ -9,6 +9,11 @@ namespace esphome
 {
   namespace samsung_ac
   {
+    void Samsung_AC::set_device_address(const std::string &address)
+    {
+      Address::set_my_address(Address::parse(address));
+    }
+
     void Samsung_AC::setup()
     {
       if (debug_log_messages)

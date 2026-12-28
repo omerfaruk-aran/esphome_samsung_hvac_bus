@@ -186,6 +186,7 @@ namespace esphome
 
             static Address parse(const std::string &str);
             static Address get_my_address();
+            static void set_my_address(const Address &address);
 
             void decode(std::vector<uint8_t> &data, unsigned int index);
             void encode(std::vector<uint8_t> &data);
