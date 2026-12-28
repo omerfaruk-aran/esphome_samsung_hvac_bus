@@ -1109,6 +1109,99 @@ namespace esphome
             }
         }
 
+        // Cmd28 of an indoor unit: its option codes and its rated capacity. No decoder struct, the
+        // message is read from the raw data (data[i] is frame byte i + 4).
+        static const NonNasaCommand CMD_IDENTIFICATION = static_cast<NonNasaCommand>(0x28);
+
+        struct IdentificationState
+        {
+            NonNasaIdentification identification;
+            uint8_t halves[3][2][5] = {};
+            bool half_seen[3][2] = {};
+        };
+        static std::map<std::string, IdentificationState> identifications_;
+
+        std::string non_nasa_option_code(const uint8_t *first_half, const uint8_t *second_half)
+        {
+            static const char DIGITS[] = "0123456789ABCDEF";
+            // Twenty digits, two to a byte, the low nibble first
+            bool written = false;
+            char digits[20];
+            for (int i = 0; i < 10; i++)
+            {
+                const uint8_t byte = i < 5 ? first_half[i] : second_half[i - 5];
+                written = written || byte != 0xff;
+                digits[i * 2] = DIGITS[byte & 0x0f];
+                digits[i * 2 + 1] = DIGITS[byte >> 4];
+            }
+            // Four groups of five. The bus leaves out the digit each group begins with: 0, 1, 2 and 3.
+            std::string code;
+            for (int group = 0; group < 4; group++)
+            {
+                if (group > 0)
+                    code += '-';
+                code += DIGITS[group];
+                code.append(digits + group * 5, 5);
+            }
+            return written ? code : "";
+        }
+
+        const NonNasaIdentification *non_nasa_identification(const std::string &address)
+        {
+            const auto found = identifications_.find(address);
+            return found == identifications_.end() ? nullptr : &found->second.identification;
+        }
+
+        static void read_identification(const NonNasaDataPacket &packet)
+        {
+            if (packet.cmd != CMD_IDENTIFICATION || get_address_type(packet.src) != AddressType::Indoor)
+                return;
+
+            const uint8_t *data = packet.commandRaw.data;
+            const uint8_t page = data[0];
+            auto &state = identifications_[packet.src];
+
+            if (page <= 1)
+            {
+                // Three option codes in turn, each in two halves: page 0 and page 1
+                const uint8_t number = data[7];
+                if (number < 1 || number > 3)
+                    return;
+                std::copy(data + 1, data + 6, state.halves[number - 1][page]);
+                state.half_seen[number - 1][page] = true;
+                if (!state.half_seen[number - 1][0] || !state.half_seen[number - 1][1])
+                    return;
+
+                const std::string code = non_nasa_option_code(state.halves[number - 1][0], state.halves[number - 1][1]);
+                std::string &known = state.identification.option_codes[number - 1];
+                if (code == known)
+                    return;
+                known = code;
+                if (code.empty())
+                {
+                    return; // never written: nothing to tell
+                }
+                if (number == 1)
+                {
+                    LOGI("Indoor unit %s: product option code %s", packet.src.c_str(), code.c_str());
+                }
+                else
+                {
+                    LOGI("Indoor unit %s: option code %d is %s", packet.src.c_str(), number, code.c_str());
+                }
+            }
+            else if (page == 2 && data[2] != 0 && data[4] != 0)
+            {
+                const float cooling = data[2] / 10.0f;
+                const float heating = data[4] / 10.0f;
+                if (cooling == state.identification.rated_cooling_kw && heating == state.identification.rated_heating_kw)
+                    return;
+                state.identification.rated_cooling_kw = cooling;
+                state.identification.rated_heating_kw = heating;
+                LOGI("Indoor unit %s: rated capacity %.1f kW cooling, %.1f kW heating", packet.src.c_str(), cooling, heating);
+            }
+        }
+
         DecodeResult try_decode_non_nasa_packet(std::vector<uint8_t> &data)
         {
             return nonpacket_.decode(data);
@@ -1165,6 +1258,8 @@ namespace esphome
             }
 
             target->register_address(nonpacket_.src);
+
+            read_identification(nonpacket_);
 
             // Check if we have a message from the indoor unit. If so, we can assume it is awake.
             if (!indoor_unit_awake && get_address_type(nonpacket_.src) == AddressType::Indoor)
