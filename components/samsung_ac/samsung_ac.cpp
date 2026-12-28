@@ -1,5 +1,6 @@
 #include "samsung_ac.h"
 #include "debug_mqtt.h"
+#include "protocol_nasa.h"
 #include "util.h"
 #include "log.h"
 #include <vector>
@@ -54,6 +55,7 @@ namespace esphome
           devices += ", ";
         devices += pair.second->address;
       }
+      LOGC("This device: %s", Address::get_my_address().to_string().c_str());
       LOGC("Configured devices: %s", devices.c_str());
 
       std::string knownIndoor, knownOutdoor, knownOther;
