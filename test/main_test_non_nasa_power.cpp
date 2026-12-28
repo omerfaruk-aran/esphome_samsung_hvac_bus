@@ -130,14 +130,38 @@ static void test_power_split()
     test_process_data(a5(0xca), target);
     assert(near(share(target, "00"), total / 4) && near(share(target, "03"), total / 4));
 
-    // A unit that fell silent for two minutes no longer takes part
+    // A second address that reports power is left out: the shares belong to one outdoor unit
+    target.last_custom_sensor_values.erase("00/65520");
+    test_process_data(a5(0xc7), target);
+    assert(target.last_custom_sensor_values.count("00/65520") == 0);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 4));
+
+    // A unit that fell silent for two minutes no longer takes part, and its share goes to zero
+    // so that an energy sensor on top of it stops counting
     esphome::test_millis_value += 121000;
     for (uint8_t unit = 0; unit < 3; unit++)
         test_process_data(cmd20(unit, false), target);
-    target.last_custom_sensor_values.erase("03/65520");
     test_process_data(a5(0xca), target);
     assert(near(share(target, "00"), total / 3));
-    assert(target.last_custom_sensor_values.count("03/65520") == 0);
+    assert(share(target, "03") == 0.0f);
+
+    // The outdoor unit stops reporting its power: every share goes to zero
+    esphome::test_millis_value += 60000;
+    get_protocol("00")->protocol_update(&target);
+    assert(near(share(target, "00"), total / 3)); // not yet
+    esphome::test_millis_value += 61000;
+    get_protocol("00")->protocol_update(&target);
+    for (const char *unit : {"00", "01", "02", "03"})
+        assert(share(target, unit) == 0.0f);
+
+    // When it reports again the units that are still heard get their shares back
+    for (uint8_t unit = 0; unit < 2; unit++)
+        test_process_data(cmd20(unit, false), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 2) && near(share(target, "01"), total / 2));
+    assert(share(target, "02") == 0.0f);
+    non_nasa_power_split = NonNasaPowerSplit::Off;
 }
 
 // Unit c8 sends CmdF3 only: current and DC link voltage are published, the power is the

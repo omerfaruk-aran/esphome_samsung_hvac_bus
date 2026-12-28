@@ -76,7 +76,9 @@ No NonNASA message carries the consumption of one indoor unit. `non_nasa_power_s
 | `heat` | Coil temperature (mean of pipe in and pipe out) against room temperature, times fan speed | `2f` (or `20`), `23` |
 
 - While a unit that is on has not reported what its weight needs, or no unit has a weight (the compressor runs on after the last unit is satisfied), the power is divided evenly over the units that are on. With every unit off, the standby power is divided evenly over all.
-- `valve` assumes that the pipes are connected in order (port A to the unit with address `00`, and so on).
+- `valve` assumes that the pipes are connected in order (port A to the unit with address `00`, and so on). That was found on one system (AJ080RCJ4EG) by running one unit at a time; on another model or with pipes connected in another order it may not hold. Check it the same way before relying on `valve`: custom sensors `0xF104` to `0xF10A` show the four valves. An address above `03` has no valve here and makes the split even.
+- A unit that has been silent for two minutes no longer takes part and its share is set to 0. When the outdoor unit stops reporting its power for two minutes, every share is set to 0, so an energy sensor on top stops counting.
+- The shares come from the power of one outdoor unit, the first address that reports it (a Non-NASA bus has one).
 - For the energy per unit put an ESPHome `integration` sensor on the custom sensor (see `example.yaml`).
 
 One night of heating on an AJ080RCJ4EG with four AR09RXWXCWKNEU (12 h 23 min, 6.81 kWh by `a5`), replayed with each of the three; share of each unit in the energy the weights could assign:

@@ -234,11 +234,17 @@ namespace esphome
             float fan_rpm = 0;
             uint32_t fan_at = 0;
             bool fan_seen = false;
+            bool published = false; // a share is standing in its sensor
         };
         std::map<std::string, PowerSplitUnit> power_split_units_;
         float power_split_valves_[4] = {0, 0, 0, 0};
         uint32_t power_split_valves_at_ = 0;
         bool power_split_valves_seen_ = false;
+        // The outdoor unit whose power is being divided, and when it last reported it. One bus has
+        // one outdoor unit; should a second address report power, it is left out.
+        std::string power_split_outdoor_;
+        uint32_t power_split_power_at_ = 0;
+        bool power_split_power_seen_ = false;
 
         static bool power_split_fresh(bool seen, uint32_t at, uint32_t now)
         {
@@ -270,18 +276,49 @@ namespace esphome
             }
         }
 
-        static void publish_power_split(MessageTarget *target, float power_w, uint32_t now)
+        // Zero for a unit whose share is no longer kept up to date, so that an energy sensor that
+        // integrates it stops counting
+        static void power_split_clear(MessageTarget *target, const std::string &address, PowerSplitUnit &unit)
+        {
+            if (!unit.published)
+                return;
+            target->set_custom_sensor(address, POWER_SPLIT_SENSOR, 0.0f);
+            unit.published = false;
+        }
+
+        // Called regularly: when the outdoor unit stops reporting its power, every share goes to zero
+        static void power_split_expire(MessageTarget *target, uint32_t now)
+        {
+            if (!power_split_power_seen_ || power_split_fresh(true, power_split_power_at_, now))
+                return;
+            power_split_power_seen_ = false;
+            power_split_outdoor_.clear();
+            for (auto &entry : power_split_units_)
+                power_split_clear(target, entry.first, entry.second);
+        }
+
+        static void publish_power_split(MessageTarget *target, const std::string &outdoor, float power_w, uint32_t now)
         {
             if (non_nasa_power_split == NonNasaPowerSplit::Off)
                 return;
+            if (power_split_fresh(power_split_power_seen_, power_split_power_at_, now) && outdoor != power_split_outdoor_)
+                return;
+            power_split_outdoor_ = outdoor;
+            power_split_power_at_ = now;
+            power_split_power_seen_ = true;
+
             int known_units = 0, running = 0;
             bool weights_known = true;
             float weight_sum = 0;
             for (auto &entry : power_split_units_)
             {
-                const PowerSplitUnit &unit = entry.second;
+                PowerSplitUnit &unit = entry.second;
                 if (!power_split_fresh(unit.state_seen, unit.state_at, now))
+                {
+                    // Fell silent: it no longer takes part
+                    power_split_clear(target, entry.first, unit);
                     continue;
+                }
                 known_units++;
                 if (!unit.on)
                     continue;
@@ -292,11 +329,9 @@ namespace esphome
                 else
                     weights_known = false;
             }
-            if (known_units == 0)
-                return;
             for (auto &entry : power_split_units_)
             {
-                const PowerSplitUnit &unit = entry.second;
+                PowerSplitUnit &unit = entry.second;
                 if (!power_split_fresh(unit.state_seen, unit.state_at, now))
                     continue;
                 float share_w;
@@ -313,13 +348,14 @@ namespace esphome
                 else
                     share_w = power_w / running;
                 target->set_custom_sensor(entry.first, POWER_SPLIT_SENSOR, share_w);
+                unit.published = true;
             }
         }
 
         static void publish_power_and_energy(MessageTarget *target, const std::string &address, float power_w, uint32_t now)
         {
             target->set_outdoor_instantaneous_power(address, power_w);
-            publish_power_split(target, power_w, now);
+            publish_power_split(target, address, power_w, now);
             // Trapezoidal integration; the helper handles wraparound, the first update and long gaps.
             // The sensor has the filter multiply: 0.001 and the unit kWh, so Wh are published.
             CumulativeEnergyTracker &tracker = cumulative_energy_trackers_[address];
@@ -1930,6 +1966,8 @@ namespace esphome
                     break;
                 }
             }
+
+            power_split_expire(target, now);
         }
     } // namespace samsung_ac
 } // namespace esphome
