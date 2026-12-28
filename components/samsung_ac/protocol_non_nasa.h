@@ -132,7 +132,7 @@ namespace esphome
             uint8_t inverter_target_frequency_hz = 0;
             uint8_t inverter_current_frequency_hz = 0;
             bool outdoor_unit_bldc_fan = false;
-            uint8_t outdoor_unit_error_code = 0;
+            uint16_t outdoor_unit_error_code = 0;
 
             std::string to_string();
         };

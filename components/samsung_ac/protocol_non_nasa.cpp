@@ -547,7 +547,7 @@ namespace esphome
             str += "inverter_target_frequency[Hz]:" + std::to_string(inverter_target_frequency_hz) + "; ";
             str += "inverter_current_frequency[Hz]:" + std::to_string(inverter_current_frequency_hz) + "; ";
             str += "ou_bldc_fan:" + std::to_string(outdoor_unit_bldc_fan ? 1 : 0) + "; ";
-            str += "ou_error_code:" + long_to_hex((uint8_t)outdoor_unit_error_code);
+            str += "ou_error_code:" + std::to_string(outdoor_unit_error_code);
             return str;
         }
 
@@ -787,7 +787,15 @@ namespace esphome
                 commandF0.inverter_target_frequency_hz = data[6];
                 commandF0.inverter_current_frequency_hz = data[7];
                 commandF0.outdoor_unit_bldc_fan = data[8] & 0b00000011;
-                commandF0.outdoor_unit_error_code = data[10];
+                // 16 bit, the number the indoor unit displays after the E: 0x022a = 554 was logged
+                // while an AR12RXWXCWKNEU showed E554. Byte 10 alone would read 2.
+                // With byte 11 zero the value stays what it was before, byte 10 alone, in case a unit
+                // sends a one-byte code there. No frame of that kind is known; the cost is that the
+                // 16-bit codes 256, 512 and 768 would read 1, 2 and 3.
+                if (data[11] == 0)
+                    commandF0.outdoor_unit_error_code = data[10];
+                else
+                    commandF0.outdoor_unit_error_code = ((uint16_t)data[10] << 8) | data[11];
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdF1:
