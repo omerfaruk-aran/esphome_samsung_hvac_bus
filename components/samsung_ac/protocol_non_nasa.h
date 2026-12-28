@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <list>
 #include <vector>
 #include <map>
@@ -273,6 +274,22 @@ namespace esphome
 
         DecodeResult try_decode_non_nasa_packet(std::vector<uint8_t> &data);
         void process_non_nasa_packet(MessageTarget *target);
+
+        // What an indoor unit says about itself in Cmd28. It is written to the log when it is first
+        // seen and when it changes; nothing is published.
+        struct NonNasaIdentification
+        {
+            std::string option_codes[3];  // [0] is the product option code; empty: not seen or never written
+            float rated_cooling_kw = NAN; // rated capacity in cooling
+            float rated_heating_kw = NAN; // rated capacity in heating
+        };
+
+        // An option code as Samsung prints it (011C05-17EA29-271920-3715D4) from the two halves of five
+        // bytes that Cmd28 carries. Empty when the code was never written (all ff).
+        std::string non_nasa_option_code(const uint8_t *first_half, const uint8_t *second_half);
+
+        // The identification read from the unit at this address so far, or nullptr.
+        const NonNasaIdentification *non_nasa_identification(const std::string &address);
 
         class NonNasaProtocol : public Protocol
         {

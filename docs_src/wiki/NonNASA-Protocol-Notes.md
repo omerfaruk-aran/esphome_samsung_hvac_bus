@@ -50,8 +50,8 @@ log level at `DEBUG`. The decoded log (`debug_log_messages`) hides bytes the com
 | `40` | 14 s | *Inferred:* the capacity the unit asks of the outdoor unit. Byte 9 = capacity of the unit in its present mode in steps of about 0.117 kW (400 BTU/h): `1b` (27) heating and `15` (21) cooling on units rated 3.2 and 2.5 kW, `1e` (30) in both modes on a unit rated 3.5 kW, `0d` (13) cooling with WindFree. Byte 11: bit `0x40` always set; the low three bits are the level of the request, 0 while the unit asks nothing or gets nothing yet (it turns 7 or 5 about 15 s after the compressor starts). In heating, against the working target of `2f`: 7 while the room is below it (kept up to 0.4 K above it), and for the first five minutes after the unit is switched on whatever the temperature; 5 from the target to 1.5 K above it; 4 from 1.5 to 1.8 K above it; 0 from 1.8 K above, and 5 again once the room has fallen back to the target. One night gave about a hundred such cycles on the four units of the multi split, every threshold within 0.2 K. In cooling 3 (seen with the room 2.3 K or more above the target, on both systems). The outdoor unit counts the whole capacity for 7 and 3, 11/16 of it for 5 and 9/16 for 4: 32, 22 and 18 in `f3` byte 5 for a 3.2 kW unit, and the sum for several units (44 for two at 5, 76 for one at 7 and two at 5, 128 for four at 7). Values 1, 2 and 6 were not seen. Bytes 4 and 8 always `20` and `60`. |
 | `ef` | 14 s | Constant `ff 09 de`. |
 | `1c` | 14 s | Pages, byte 4 = page 0 to 8, one page per message, so each page comes every two minutes. Page 5: bytes 5-6 fan speed in rpm. Page 2: bytes 5 to 7 a number that differs per unit (7232249, 7232382, 7232603 and 7232798 here: serial numbers?). *Inferred:* page 2 bytes 9-10 = filter counter: 10000 on all four units while all four showed the filter alarm, 0 eight minutes after "filter reset" on the remote of one unit and 5 nineteen minutes after that (16 minutes after two more resets). One count is 0.1 hour of running: the counter rises by 5 for every 30 minutes that the unit is on (single split: six hours without a miss; three units of the multi split after a reset), and on another owner's AR09NXWSAURNEU it read 5570 while the SmartThings app showed 557 h for that unit. The filter alarm comes on at 10000, so after 1000 hours. *Inferred:* pages 7 and 8 hold five 16-bit values that read as decimal digits `0161`, `0559` and `0201` (page 7 bytes 5-6, 7-8, 9-10; page 8 bytes 5-6 and 10-11). E161 (mixed operation: a unit asks for the opposite mode), E559 (indoor unit stopped by an outdoor error) and E201 (communication tracking failed) are Samsung error codes, so this is probably the unit's error history; it did not change during the tests, and which slot is the newest is not known. Pages 1, 3 and 4 are constant and the same on all units (see `21`), 0 and 6 are zero. |
-| `21` | 14 s | Pages, byte 7 = page `40` to `48`, bytes 8 to 11 the data. Constant and the same on all units: pages `40` to `43` hold `93 4a 82 08 11 0c 75 ae 92 17 29 70 51 4d 0a 00`, page `48` `00 7e 00 00`, the rest zero. Pages `41` to `43` are the product option code, see [Option codes](#option-codes). |
-| `28` | 14 s | Pages, byte 4 = page 0 to 3. Pages 0 and 1 repeat parts of the identification of `21` (`11 0c 75 ae 92` and `17 29 70 51 4d`) with byte 11 = 1, in turn with `ff` filler and byte 11 = 2 or 3. Pages 2 and 3 constant. Same on all units. `1c` pages 1 and 3 carry the same bytes again. |
+| `21` | 14 s | Pages, byte 7 = page `40` to `48`, bytes 8 to 11 the data. Constant and the same on all units: pages `40` to `43` hold `93 4a 82 08 11 0c 75 ae 92 17 29 70 51 4d 0a 00`, page `48` `00 7e 00 00`, the rest zero. Pages `41` to `43` are the product option code, see [Identification](#identification). |
+| `28` | 14 s | Pages, byte 4 = page 0 to 3. *Inferred:* pages 0 and 1 carry three option codes of the unit in turn, half a code on each page; page 2 its rated capacity in cooling and in heating. The component writes both to the log, see [Identification](#identification). |
 
 ## Outdoor unit to indoor units
 
@@ -147,17 +147,49 @@ systems (25 000 `f0` messages) bytes 10 and 11 of `f0` are 0.
 | `80` byte 5 and `f3` byte 6 | `06`: the stage with bit `0x04`. |
 | `1c` pages 7 and 8 | The code enters the history as `05 54`, in decimal digits. |
 
-## Option codes
+## Identification
 
-`28` pages 0 and 1, `21` pages `41` to `43` and `1c` page 3 of an indoor unit, and `c9` of the
-single split's outdoor unit, hold the unit's option code. A Samsung option code has 24 digits in
-four groups that begin with 0, 1, 2 and 3. The bus leaves those four digits out and packs the other
-twenty into ten bytes, two digits to a byte, the low nibble first: `11 0c 75 ae 92` `17 29 70 51 4d`
-is 011C05-17EA29-271920-3715D4. *Checked against the service manual:* that is the product option
-code it lists for the AR09RXWXCWK (the AR12 unit sends 011805-15EA6B-272323-3717D4; the manual has
-011C05 as its first group, the other three groups are the same). `28` sends three codes in turn
-(byte 11 = 1, 2, 3): the product option code and two more, `ff` (never written) on the four units
-of the multi split.
+What the units say about themselves. The component writes the option codes and the rated capacity
+of each indoor unit to the log at level `INFO`, once, when it has read them (they come round every
+two minutes), and again if they change:
+
+```
+Indoor unit 01: product option code 011C05-17EA29-271920-3715D4
+Indoor unit 01: rated capacity 2.5 kW cooling, 3.2 kW heating
+```
+
+Nothing is published to Home Assistant. *Inferred* from the logs, apart from the product option
+code, which the service manual confirms.
+
+- **Option codes**: `28` pages 0 and 1, `21` pages `41` to `43` and `1c` page 3 of an indoor unit,
+  and `c9` of the single split's outdoor unit (which repeats the codes of its indoor unit). A
+  Samsung option code has 24 digits in four groups that begin with 0, 1, 2 and 3. The bus leaves
+  those four digits out and packs the other twenty into ten bytes, two digits to a byte, the low
+  nibble first: `11 0c 75 ae 92` `17 29 70 51 4d` is 011C05-17EA29-271920-3715D4. *Checked against
+  the service manual:* that is the product option code it lists for the AR09RXWXCWK (the AR12 unit
+  sends 011805-15EA6B-272323-3717D4; the manual has 011C05 as its first group, the other three
+  groups are the same). In `28` byte 4 is the page, bytes 5 to 9 hold half a code (page 0 the
+  first half, page 1 the second) and byte 11 says which of three codes it is: 1 the product option
+  code, 2 and 3 two more. Those two are `ff` (never written) on the four units of the multi split,
+  and 020000-100000-200001-300079 and 035947-104A45-200000-300001 on the single split's unit.
+  Codes that begin with 02 are installation options in Samsung's manuals.
+- **Rated capacity**: `28` page 2, byte 6 in cooling and byte 8 in heating, in 0.1 kW: `19` and
+  `20` (2.5 and 3.2 kW) on the AR09 units, `23` and `23` (3.5 and 3.5 kW) on the AR12 unit, which
+  are the figures of their nameplates. Bytes 9 to 11 are `0e 0e 06` on both models. `28` page 3 is
+  zero on the AR09 units and `4a 45 59 47` (the letters JEYG) on the AR12 unit.
+- **Software codes and dates**. `e6` of the single split's outdoor unit holds, twice, a type, a
+  two-byte code and three bytes that read as a date: `01` `93 1a` `17 11 06` and `03` `72 3c`
+  `17 11 17`. Its `f8` holds the same two dates packed into two bytes, the last digit of the year
+  and the month in the first and the day in the second: `7b 06` and `7b 17`. Read the same way,
+  `f8` of the multi split says 2019-03-14 (`93 14`), 2019-01-03 (`91 03`) and 2018-10-15 (`8a 15`,
+  after the code `82 10`: the bytes that board `cc` sends in `19`). None of these is later than
+  2019, the year on both nameplates, and every month and day exists, which is why they are taken
+  for dates. The indoor units have the same shapes in `1c` page 1 (`01` `93 4a` `08 02 08`), `21`
+  page `40` (`93 4a` `82 08`, the packed form of the same) and `1c` page 4 (`02` `01 6a`
+  `20 08 25`); there the reading is less sure.
+- **A number per indoor unit**: `1c` page 2 bytes 5 to 7 (7232249, 7232382, 7232603 and 7232798 on
+  four units bought together, 7230646 on the single split). It is not the serial number on the
+  label.
 
 ## Checked against a sub-meter
 

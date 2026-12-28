@@ -1,5 +1,7 @@
 // Tests for the alt mode (preset) that Non-NASA indoor units report in Cmd23.
 // The Cmd23 and Cmd20 frames are logged ones from AR09RXWXCWKNEU indoor units on an AJ080RCJ4EG.
+// Also: the identification that indoor units send in Cmd28.
+#include <cmath>
 #include "test_stuff.h"
 #include "../components/samsung_ac/protocol_non_nasa.h"
 
@@ -44,8 +46,50 @@ static void expect_preset(DebugTarget &target, const string &hex, ReportedPreset
     assert(target.last_set_altmode_address == "");
 }
 
+// Cmd28 of an indoor unit: its option codes and rated capacity, which the component writes to the
+// log. Logged frames of an AR09RXWXCWKNEU (unit 01) and an AR12RXWXCWKNEU (unit 00).
+static void test_identification()
+{
+    DebugTarget target;
+    assert(non_nasa_identification("01") == nullptr);
+
+    // Product option code: first half on page 0, second half on page 1
+    feed(target, "3201c82800110c75ae920001b434");
+    assert(non_nasa_identification("01")->option_codes[0] == "");
+    feed(target, "3201c82801172970514d0001b334");
+    assert(non_nasa_identification("01")->option_codes[0] == "011C05-17EA29-271920-3715D4");
+
+    // Codes 2 and 3 were never written on this unit
+    feed(target, "3201c82800ffffffffff00021c34");
+    feed(target, "3201c82801ffffffffff00021d34");
+    assert(non_nasa_identification("01")->option_codes[1] == "");
+
+    // Rated capacity: 2.5 kW cooling, 3.2 kW heating
+    assert(std::isnan(non_nasa_identification("01")->rated_cooling_kw));
+    feed(target, "3201c82802001900200e0e06dc34");
+    assert(non_nasa_identification("01")->rated_cooling_kw == 2.5f);
+    assert(non_nasa_identification("01")->rated_heating_kw == 3.2f);
+
+    // Another unit, with a second option code
+    feed(target, "3200c82800110855aeb60001b534");
+    feed(target, "3200c82801272373714d0001ab34");
+    feed(target, "3200c8280002000000000002e034");
+    feed(target, "3200c82801000001009700027534");
+    feed(target, "3200c82802002300230e0e06e434");
+    assert(non_nasa_identification("00")->option_codes[0] == "011805-15EA6B-272323-3717D4");
+    assert(non_nasa_identification("00")->option_codes[1] == "020000-100000-200001-300079");
+    assert(non_nasa_identification("00")->rated_cooling_kw == 3.5f);
+    assert(non_nasa_identification("00")->rated_heating_kw == 3.5f);
+    assert(non_nasa_identification("01")->option_codes[0] == "011C05-17EA29-271920-3715D4");
+
+    // The same layout from the outdoor unit (CmdC9 of a single split) is not an indoor unit's Cmd28
+    assert(non_nasa_identification("c8") == nullptr);
+}
+
 int main(int argc, char *argv[])
 {
+    test_identification();
+
     DebugTarget target;
     esphome::test_millis_value = 1000;
 
