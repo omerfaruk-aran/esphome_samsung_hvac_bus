@@ -108,6 +108,11 @@ namespace esphome
         non_nasa_power_source = value;
       }
 
+      void set_non_nasa_power_split(NonNasaPowerSplit value)
+      {
+        non_nasa_power_split = value;
+      }
+
       void set_non_nasa_mains_voltage(float value)
       {
         non_nasa_mains_voltage = value;

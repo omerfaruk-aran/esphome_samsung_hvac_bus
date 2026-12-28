@@ -64,3 +64,27 @@ NonNASA outdoor units report their power in different messages, and some do not 
 - The `cmdf3` figure is not a measured power. Checked against a sub-meter on an AJ080RCJ4EG multi split and an AR12RXWXCWKX single split: the `f3` current is the mains current within 0.1 A from 2.7 to 11.4 A, and from 3 A up current times mains voltage is the real power within 3 %. At low load these units do not correct their power factor and only part of current times voltage is real power: about 0.72 at 2.2 A (eleven hours on one unit) and 0.80 at 2.3 A (another user's unit against a whole-house meter). The estimate uses 0.72 up to 2.2 A and a straight line from there to the full product at 2.8 A. Over a night at 2.2 A the plain product was 35 % above the unit's own energy counter, the corrected figure within 5 %. Other models may switch at another current: compare with a meter before you rely on it.
 - Set `non_nasa_mains_voltage` to your usual mains voltage: the estimate scales with it (230 V reads 5 % low at 242 V).
 - Some units (seen on single splits with AR12RXWXCWKNEU indoor units) send an `8d` that holds the indoor unit's state instead of power (byte 4 power and mode, bytes 7-8 room temperature), no `a5`, and no voltage in `f3`. `auto` recognises that `8d` and leaves it out, so such a unit reports from `f3`. If a unit shows power readings that make no sense, name the source with `non_nasa_power_source`.
+
+### Power per indoor unit (multi split, an estimate)
+
+No NonNASA message carries the consumption of one indoor unit. `non_nasa_power_split` divides the power of the outdoor unit over the indoor units that are switched on and publishes each unit's share in W as custom sensor `0xFFF0` of that unit. The shares always add up to the outdoor power; how it divides between the units is a guess, made in one of three ways:
+
+| `non_nasa_power_split` | Weight of an indoor unit | From |
+|---|---|---|
+| `capacity` | The capacity it asks of the outdoor unit | `40`: byte 9 times 16/16, 11/16 or 9/16 by the level in byte 11 |
+| `valve` | Steps its expansion valve is open beyond 80, its resting position | `f1`, valve A to D for address `00` to `03` |
+| `heat` | Coil temperature (mean of pipe in and pipe out) against room temperature, times fan speed | `2f` (or `20`), `23` |
+
+- While a unit that is on has not reported what its weight needs, or no unit has a weight (the compressor runs on after the last unit is satisfied), the power is divided evenly over the units that are on. With every unit off, the standby power is divided evenly over all.
+- `valve` assumes that the pipes are connected in order (port A to the unit with address `00`, and so on).
+- For the energy per unit put an ESPHome `integration` sensor on the custom sensor (see `example.yaml`).
+
+One night of heating on an AJ080RCJ4EG with four AR09RXWXCWKNEU (12 h 23 min, 6.81 kWh by `a5`), replayed with each of the three; share of each unit in the energy the weights could assign:
+
+| | Unit 1 | Unit 2 | Unit 3 | Unit 4 | Energy while no unit had a weight |
+|---|---|---|---|---|---|
+| `capacity` | 60 % | 10 % | 26 % | 3 % | 1.45 kWh |
+| `valve` | 62 % | 10 % | 25 % | 3 % | 0.44 kWh |
+| `heat` | 48 % | 6 % | 42 % | 4 % | 0.33 kWh |
+
+`capacity` and `valve` agree within 3 to 8 points in every hour, which is no independent confirmation: the outdoor unit sets the valves from the requests. `heat` moves 12 points from unit 1 to unit 3 and differs from `capacity` by 17 to 36 points in single hours. Which is nearest to the truth is not known: it would take a measurement per room (airflow and air temperature in and out). Reports from other systems are welcome.

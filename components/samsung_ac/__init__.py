@@ -474,6 +474,7 @@ CONF_DEBUG_LOG_MESSAGES_RAW = "debug_log_messages_raw"
 
 CONF_NON_NASA_KEEPALIVE = "non_nasa_keepalive"
 CONF_NON_NASA_POWER_SOURCE = "non_nasa_power_source"
+CONF_NON_NASA_POWER_SPLIT = "non_nasa_power_split"
 CONF_NON_NASA_MAINS_VOLTAGE = "non_nasa_mains_voltage"
 
 NonNasaPowerSource = samsung_ac.enum("NonNasaPowerSource", is_class=True)
@@ -482,6 +483,14 @@ NON_NASA_POWER_SOURCES = {
     "cmd8d": NonNasaPowerSource.Cmd8D,
     "cmda5": NonNasaPowerSource.CmdA5,
     "cmdf3": NonNasaPowerSource.CmdF3,
+}
+
+NonNasaPowerSplit = samsung_ac.enum("NonNasaPowerSplit", is_class=True)
+NON_NASA_POWER_SPLITS = {
+    "none": NonNasaPowerSplit.Off,
+    "capacity": NonNasaPowerSplit.Capacity,
+    "valve": NonNasaPowerSplit.Valve,
+    "heat": NonNasaPowerSplit.Heat,
 }
 
 CONF_DEBUG_LOG_UNDEFINED_MESSAGES = "debug_log_undefined_messages"
@@ -502,6 +511,9 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_NON_NASA_KEEPALIVE, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_POWER_SOURCE, default="auto"): cv.enum(
                 NON_NASA_POWER_SOURCES, lower=True
+            ),
+            cv.Optional(CONF_NON_NASA_POWER_SPLIT, default="none"): cv.enum(
+                NON_NASA_POWER_SPLITS, lower=True
             ),
             cv.Optional(CONF_NON_NASA_MAINS_VOLTAGE, default=230.0): cv.float_range(
                 min=80.0, max=280.0
@@ -868,6 +880,7 @@ async def to_code(config):
         CONF_DEBUG_LOG_MESSAGES_RAW: var.set_debug_log_messages_raw,
         CONF_NON_NASA_KEEPALIVE: var.set_non_nasa_keepalive,
         CONF_NON_NASA_POWER_SOURCE: var.set_non_nasa_power_source,
+        CONF_NON_NASA_POWER_SPLIT: var.set_non_nasa_power_split,
         CONF_NON_NASA_MAINS_VOLTAGE: var.set_non_nasa_mains_voltage,
         CONF_NON_NASA_TX_DELAY_MS: var.set_non_nasa_tx_delay_ms,
         CONF_DEBUG_LOG_UNDEFINED_MESSAGES: var.set_debug_log_undefined_messages,
