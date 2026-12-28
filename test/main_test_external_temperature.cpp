@@ -52,10 +52,11 @@ struct Fixture
 {
     ExternalTarget target;
     ExternalRoomTemperature model{&target, "20.00.01", "50.00.00"};
-    explicit Fixture(uint32_t start = 0, Mode mode = Mode::Cool)
+    explicit Fixture(uint32_t start = 0, Mode mode = Mode::Cool, bool release = false)
     {
         target.now = start;
         model.options.observe_for = 30000;
+        model.options.release_on_stop = release;
         model.begin();
         model.update();
         target.now += 30000;
@@ -555,6 +556,100 @@ static void invalidation_before_delivery_has_no_release_packet()
     assert(loss.target.sent.empty() && loss.target.pending.empty());
 }
 
+static void opt_in_release_on_stop()
+{
+    Fixture f(0, Mode::Heat, true);
+    f.send(21.3f);
+    f.model.enable(false);
+    assert(f.target.sent.size() == 1 && string(f.model.state().release_status) == "pending");
+    assert(!f.model.enable(true)); // An enable cannot race a queued release.
+    f.model.update();
+    assert(f.target.pending.size() == 1);
+    f.target.deliver();
+    assert(f.target.sent.size() == 2);
+    auto p = f.target.sent.back();
+    assert(p.sa.to_string() == "50.00.00" && p.da.to_string() == "20.00.01");
+    assert(p.command.dataType == DataType::Write);
+    assert(p.messages.size() == 1 && p.messages[0].messageNumber == MessageNumber::VAR_in_temp_external_f);
+    assert(static_cast<uint16_t>(p.messages[0].value) == 0x7FFF);
+    assert(f.model.owns_loopback(p));
+    observe(f.model, p, true);
+    observe(f.model, f.response(DataType::Ack));
+    f.report(220);
+    assert(!f.model.state().enabled && !f.model.state().reported_match);
+    assert(string(f.model.state().release_status) == "sent_unverified");
+    assert(f.model.state().transmitted == 21.3f); // Never report the marker as a temperature.
+    f.model.enable(false);
+    f.model.update();
+    assert(f.target.pending.empty() && f.target.sent.size() == 2);
+}
+
+static void release_on_stale_and_invalid()
+{
+    for (bool stale : {true, false})
+    {
+        Fixture f(0, Mode::Heat, true);
+        f.send();
+        f.echo();
+        f.report();
+        if (stale)
+            f.target.now += f.model.options.max_age + 1;
+        else
+            f.model.receive_sample(NAN);
+        f.model.update();
+        f.model.update(); // A fault in update is serviced on the next loop.
+        assert(!f.model.state().enabled && f.target.pending.size() == 1);
+        f.target.deliver();
+        assert(f.target.sent.size() == 2 && string(f.model.state().release_status) == "sent_unverified");
+        assert(static_cast<uint16_t>(f.target.sent.back().messages[0].value) == 0x7FFF);
+        f.model.receive_sample(20);
+        f.model.update();
+        assert(f.target.pending.empty() && !f.model.state().enabled);
+    }
+}
+
+static void release_guards_and_reboot()
+{
+    {
+        Fixture f(0, Mode::Heat, true);
+        f.arm();
+        f.model.enable(false);
+        f.target.deliver();
+        f.model.update();
+        assert(f.target.sent.empty() && f.target.pending.empty());
+    }
+    for (int stop : {0, 1, 2, 3})
+    {
+        Fixture f(0, Mode::Heat, true);
+        f.send();
+        f.model.enable(false);
+        if (stop == 0) f.target.full = true;
+        f.model.update();
+        if (stop != 0)
+        {
+            if (stop == 1) f.target.ready = false;
+            if (stop == 2) f.target.now += 5000;
+            if (stop == 3) observe(f.model, message("62.00.64", MessageNumber::ENUM_in_operation_power, 1));
+            f.target.deliver();
+        }
+        assert(f.target.sent.size() == 1 && f.target.pending.empty());
+        assert(string(f.model.state().release_status) ==
+               (stop == 0 ? "queue_rejected_unverified" : stop == 2 ? "timeout_unverified" : "blocked_unverified"));
+        f.target.ready = true;
+        f.target.full = false;
+        f.model.update();
+        assert(f.target.pending.empty()); // Never retry automatically.
+    }
+    Fixture prior(0, Mode::Heat, true);
+    prior.send();
+    ExternalRoomTemperature reboot(&prior.target, "20.00.01", "50.00.00");
+    reboot.options.release_on_stop = true;
+    reboot.begin();
+    reboot.enable(false);
+    reboot.update();
+    assert(prior.target.sent.size() == 1 && prior.target.pending.empty());
+}
+
 static void multi_device_and_decoder()
 {
     Fixture f;
@@ -601,6 +696,9 @@ int main()
         {"stale after success/no fallback", stale_after_success_has_no_fallback},
         {"cached HA freshness limitation", cached_republication_is_not_physical_freshness},
         {"invalidation/no release packet", invalidation_before_delivery_has_no_release_packet},
+        {"opt-in release wire and unverified state", opt_in_release_on_stop},
+        {"stale and invalid data release", release_on_stale_and_invalid},
+        {"release guards and no boot reset", release_guards_and_reboot},
         {"multiple units/decoder integration", multi_device_and_decoder},
     };
     for (const auto &test : tests) { test.second(); cout << "PASS " << test.first << endl; }

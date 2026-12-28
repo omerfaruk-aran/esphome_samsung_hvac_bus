@@ -544,7 +544,7 @@ namespace esphome
 
                 if (!(request.mode || request.power || request.waterheatermode || request.water_heater_power ||
                       request.automatic_cleaning || request.silence_mode || request.filter_reset || request.target_temp ||
-                      request.water_outlet_target || request.target_water_temp || request.fan_mode || request.alt_mode ||
+                      request.water_outlet_target || request.target_water_temp || request.fan_mode || request.alt_mode || request.sleep_wired_controller ||
                       request.swing_mode))
                     continue;
 
@@ -624,6 +624,13 @@ namespace esphome
                     packet.messages.push_back(fanmode);
                 }
 
+                if (request.sleep_wired_controller)
+                {
+                    MessageSet sleep(MessageNumber::ENUM_in_wired_controller_sleep);
+                    sleep.value = request.sleep_wired_controller.value() ? 1 : 0;
+                    packet.messages.push_back(sleep);
+                }
+
                 if (request.alt_mode)
                 {
                     MessageSet altmode(MessageNumber::ENUM_in_alt_mode);
@@ -655,6 +662,15 @@ namespace esphome
         {
             if (is_nasa_address(address))
                 displays_.emplace(Address::parse(address).to_string(), DisplayState{});
+        }
+
+        void NasaProtocol::refresh_display_light(const std::string &address)
+        {
+            // Reuse the bounded Read/Response verification path.
+            // At most one refresh is pending per indoor unit.
+            const auto it = displays_.find(Address::parse(address).to_string());
+            if (it != displays_.end())
+                it->second.refresh_pending = true;
         }
 
         void NasaProtocol::update_displays(MessageTarget *target)
@@ -804,6 +820,17 @@ namespace esphome
             if (request.alt_mode)
                 queued.alt_mode = request.alt_mode;
 
+            // The last selected preset wins, even before the unit reports the previous one
+            if (request.sleep_wired_controller.has_value() && request.sleep_wired_controller.value())
+            {
+                queued.alt_mode.reset();
+                queued.sleep_wired_controller = true;
+            }
+            else if (request.sleep_wired_controller.has_value())
+                queued.sleep_wired_controller = false;
+            else if (request.alt_mode && queued.sleep_wired_controller.has_value() && queued.sleep_wired_controller.value())
+                queued.sleep_wired_controller.reset();
+
             if (request.swing_mode)
                 queued.swing_mode = request.swing_mode;
         }
@@ -880,7 +907,7 @@ namespace esphome
         {
             if (debug_mqtt_connected())
             {
-                static const std::string topic_prefix = "samsung_ac/nasa/" + source;
+                const std::string topic_prefix = "samsung_ac/nasa/" + source + "/";
                 std::string topic_suffix;
                 std::string payload;
 
@@ -917,7 +944,7 @@ namespace esphome
             {
             case MessageNumber::VAR_in_temp_room_f: // unit = 'Celsius' from XML
             {
-                double temp = (double)message.value / (double)10;
+                double temp = ((int16_t)message.value) / 10.0;
                 LOG_MESSAGE(VAR_in_temp_room_f, temp, source, dest);
                 target->set_room_temperature(source, temp);
                 break;
@@ -964,6 +991,24 @@ namespace esphome
             {
                 LOG_MESSAGE(ENUM_in_silence_mode, (double)message.value, source, dest);
                 target->set_silence_mode(source, message.value != 0);
+                break;
+            }
+            case MessageNumber::ENUM_in_state_thermo:
+            {
+                LOG_MESSAGE(ENUM_in_state_thermo, (double)message.value, source, dest);
+                target->set_thermo_state(source, message.value != 0);
+                break;
+            }
+            case MessageNumber::ENUM_in_state_defrost:
+            {
+                LOG_MESSAGE(ENUM_in_state_defrost, (double)message.value, source, dest);
+                target->set_defrost_state(source, message.value != 0);
+                break;
+            }
+            case MessageNumber::ENUM_in_operation_mode_real:
+            {
+                LOG_MESSAGE(ENUM_in_operation_mode_real, (double)message.value, source, dest);
+                target->set_operation_mode_real(source, (int)message.value);
                 break;
             }
             case MessageNumber::ENUM_in_water_heater_power:
@@ -1293,10 +1338,6 @@ namespace esphome
             case MessageNumber::ENUM_IN_OPERATION_POWER_ZONE2:
                 LOG_MESSAGE(ENUM_IN_OPERATION_POWER_ZONE2, message.value, source, dest);
                 break;
-            case MessageNumber::ENUM_in_operation_mode_real:
-                LOG_MESSAGE(ENUM_in_operation_mode_real, message.value, source, dest);
-                break;
-
             case MessageNumber::ENUM_in_fan_vent_mode:
                 LOG_MESSAGE(ENUM_in_fan_vent_mode, message.value, source, dest);
                 break;
@@ -1438,9 +1479,7 @@ namespace esphome
             case 0x4023:
             case 0x4024:
             case 0x4027:
-            case 0x4028:
             case 0x402d:
-            case 0x402e:
             case 0x4035:
             case 0x403e:
             case 0x403f:

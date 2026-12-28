@@ -1,5 +1,7 @@
 #pragma once
 
+#include "esphome/core/macros.h"
+#include "esphome/core/version.h"
 #include <set>
 #include <optional>
 #include <algorithm>
@@ -30,6 +32,8 @@ namespace esphome
       void control(const climate::ClimateCall &call);
       void apply_fanmode_from_device(FanMode value);
       void apply_altmode_from_device(const AltModeDesc &mode);
+      // The unit repeats its state every few seconds: only publish when something changed
+      void publish_state_if_changed();
 
       void set_map_auto_to_heat_cool(bool value) { map_auto_to_heat_cool_ = value; }
       bool get_map_auto_to_heat_cool() const { return map_auto_to_heat_cool_; }
@@ -39,6 +43,20 @@ namespace esphome
     protected:
       void set_alt_mode_by_name(ProtocolRequest &request, const AltModeName &name);
       bool map_auto_to_heat_cool_{false};
+
+      struct PublishedState
+      {
+        climate::ClimateMode mode;
+        climate::ClimateAction action;
+        float current_temperature;
+        float target_temperature;
+        optional<climate::ClimateFanMode> fan_mode;
+        std::string custom_fan_mode;
+        optional<climate::ClimatePreset> preset;
+        std::string custom_preset;
+        climate::ClimateSwingMode swing_mode;
+      };
+      optional<PublishedState> published_;
     };
 
     class Samsung_AC_Number : public number::Number
@@ -194,7 +212,7 @@ namespace esphome
       void update_swing(SwingType &swing_variable, uint8_t mask, bool value)
       {
         swing_variable = combine(swing_variable, mask, value);
-        climate->publish_state();
+        climate->publish_state_if_changed();
       }
 
       void update_sensor_state(sensor::Sensor *target_sensor, float value)
@@ -278,7 +296,7 @@ namespace esphome
         if (climate != nullptr)
         {
           climate->current_temperature = value + room_temperature_offset;
-          climate->publish_state();
+          climate->publish_state_if_changed();
         }
       }
 
@@ -312,6 +330,14 @@ namespace esphome
           ProtocolRequest request;
           request.display_light = value;
           publish_request(request);
+        };
+      }
+
+      void set_display_light_refresh_button(Samsung_AC_Button *button)
+      {
+        button->press_action_ = [this]()
+        {
+          protocol->refresh_display_light(address);
         };
       }
 
@@ -434,7 +460,7 @@ namespace esphome
         if (climate != nullptr)
         {
           climate->target_temperature = value;
-          climate->publish_state();
+          climate->publish_state_if_changed();
         }
       }
 
@@ -455,6 +481,33 @@ namespace esphome
       optional<bool> _cur_water_heater_power;
       optional<Mode> _cur_mode;
       optional<WaterHeaterMode> _cur_water_heater_mode;
+
+      void update_thermo_state(bool value)
+      {
+        if (_cur_thermo.has_value() && _cur_thermo.value() == value)
+          return;
+        _cur_thermo = value;
+        if (climate != nullptr)
+          calc_and_publish_mode();
+      }
+
+      void update_defrost_state(bool value)
+      {
+        if (_cur_defrost.has_value() && _cur_defrost.value() == value)
+          return;
+        _cur_defrost = value;
+        if (climate != nullptr)
+          calc_and_publish_mode();
+      }
+
+      void update_operation_mode_real(int value)
+      {
+        if (_cur_mode_real.has_value() && _cur_mode_real.value() == value)
+          return;
+        _cur_mode_real = value;
+        if (climate != nullptr)
+          calc_and_publish_mode();
+      }
 
       void update_power(bool value)
       {
@@ -508,12 +561,15 @@ namespace esphome
         if (climate != nullptr)
         {
           climate->apply_fanmode_from_device(value);
-          climate->publish_state();
+          climate->publish_state_if_changed();
         }
       }
 
       void update_altmode(AltMode value)
       {
+        cur_alt_mode_ = value;
+        if (is_sleep_wired_controller(value))
+          wired_sleep_unconfirmed_ = false;
         if (climate != nullptr)
         {
           auto supported = get_supported_alt_modes();
@@ -527,8 +583,41 @@ namespace esphome
 
           climate->apply_altmode_from_device(*mode);
 
-          climate->publish_state();
+          climate->publish_state_if_changed();
         }
+      }
+
+      // A preset reported by name instead of by protocol value (Non-NASA units). It is shown with
+      // the value this device has configured for that preset. A preset that is not enabled for
+      // this device is shown as no preset, and no warning is logged for it.
+      void update_reported_preset(ReportedPreset preset)
+      {
+        AltMode value = 0;
+        if (preset != ReportedPreset::None)
+        {
+          const optional<AltMode> &configured = reported_preset_values_[static_cast<uint8_t>(preset)];
+          if (configured.has_value())
+          {
+            value = configured.value();
+          }
+          else if (!not_enabled_preset_logged_.has_value() || not_enabled_preset_logged_.value() != preset)
+          {
+            not_enabled_preset_logged_ = preset;
+            ESP_LOGD(TAG, "Unit reports preset %d, which is not enabled for this device", static_cast<int>(preset));
+          }
+        }
+        if (alt_modes.empty())
+        {
+          // No presets configured: nothing to show
+          cur_alt_mode_ = value;
+          return;
+        }
+        update_altmode(value);
+      }
+
+      void set_reported_preset_value(ReportedPreset preset, AltMode value)
+      {
+        reported_preset_values_[static_cast<uint8_t>(preset)] = value;
       }
 
       void update_swing_vertical(bool value)
@@ -587,6 +676,16 @@ namespace esphome
         supports_turbo_mode_ = value;
       }
 
+      void set_hvac_action(bool value)
+      {
+        hvac_action_ = value;
+      }
+
+      void set_defrosting_action(bool value)
+      {
+        defrosting_action_ = value;
+      }
+
       void set_fan_mode_medium(bool value)
       {
         fan_mode_medium_ = value;
@@ -601,6 +700,24 @@ namespace esphome
       {
         supports_vertical_swing_ = value;
       }
+
+      // Sleep through the wired controller message (0x4048), so the controller shows its Sleep icon (NASA only)
+      void set_sleep_wired_controller(AltMode value) { sleep_wired_controller_ = value; }
+
+      bool is_sleep_wired_controller(AltMode value)
+      {
+        return sleep_wired_controller_.has_value() && sleep_wired_controller_.value() == value &&
+               is_nasa_address(address);
+      }
+
+      // True while the unit is in Sleep, or a wired Sleep was sent and the unit has not reported it yet
+      bool in_sleep_wired_controller()
+      {
+        return wired_sleep_unconfirmed_ ||
+               (cur_alt_mode_.has_value() && is_sleep_wired_controller(cur_alt_mode_.value()));
+      }
+
+      void set_wired_sleep_unconfirmed(bool value) { wired_sleep_unconfirmed_ = value; }
 
       void add_alt_mode(const AltModeName &name, AltMode value)
       {
@@ -803,11 +920,18 @@ namespace esphome
       bool supports_fan_modes_{true};
       bool supports_turbo_mode_{true};
       bool fan_mode_medium_{false};
+      bool hvac_action_{false};
+      bool defrosting_action_{false};
       bool map_auto_to_heat_cool_{false};
 
       bool supports_horizontal_swing_{false};
       bool supports_vertical_swing_{false};
       std::vector<AltModeDesc> alt_modes;
+      optional<AltMode> reported_preset_values_[4];
+      optional<ReportedPreset> not_enabled_preset_logged_;
+      optional<AltMode> sleep_wired_controller_;
+      optional<AltMode> cur_alt_mode_;
+      bool wired_sleep_unconfirmed_{false};
 
       Protocol *protocol{nullptr};
       MessageTarget *target{nullptr};
@@ -838,7 +962,50 @@ namespace esphome
           }
         }
 
-        climate->publish_state();
+        if (supports_action())
+          climate->action = calc_action();
+
+        climate->publish_state_if_changed();
+      }
+
+    public:
+      // hvac_action is opt-in and only reported for NASA units, which send the thermo state (0x4028)
+      bool supports_action()
+      {
+        return hvac_action_ && is_nasa_address(address);
+      }
+
+    protected:
+      optional<bool> _cur_thermo;
+      optional<bool> _cur_defrost;
+      optional<int> _cur_mode_real;
+
+      climate::ClimateAction calc_action()
+      {
+        switch (samsung_ac::calc_action(_cur_power.value(), _cur_mode.value(), _cur_thermo, _cur_defrost,
+                                        _cur_mode_real, defrosting_action_))
+        {
+        case Action::Heating:
+          return climate::CLIMATE_ACTION_HEATING;
+        case Action::Cooling:
+          return climate::CLIMATE_ACTION_COOLING;
+        case Action::Drying:
+          return climate::CLIMATE_ACTION_DRYING;
+        case Action::Fan:
+          return climate::CLIMATE_ACTION_FAN;
+        case Action::Idle:
+          return climate::CLIMATE_ACTION_IDLE;
+        case Action::Defrosting:
+#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 3, 0)
+          return climate::CLIMATE_ACTION_DEFROSTING;
+#else
+          // CLIMATE_ACTION_DEFROSTING was added in ESPHome 2026.3.0; report idle like defrosting_action: false
+          return climate::CLIMATE_ACTION_IDLE;
+#endif
+        case Action::Off:
+        default:
+          return climate::CLIMATE_ACTION_OFF;
+        }
       }
     };
   } // namespace samsung_ac

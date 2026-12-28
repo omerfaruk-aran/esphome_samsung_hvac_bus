@@ -9,6 +9,7 @@ namespace samsung_ac
 {
     static const char *const EXTERNAL_TEMP_TAG = "samsung_ac.external_temp";
     static constexpr uint32_t QUEUE_TIMEOUT = 5000;
+    static constexpr int16_t RELEASE_VALUE = 0x7FFF;
 
     ExternalRoomTemperature::ExternalRoomTemperature(MessageTarget *target, std::string address, std::string source)
         : target_(target), address_(std::move(address)), source_(std::move(source)) {}
@@ -65,6 +66,7 @@ namespace samsung_ac
         }
         address_ = Address::parse(address_).to_string();
         source_ = Address::parse(source_).to_string();
+        if (options.release_on_stop) state_.release_status = "not_attempted";
         ESP_LOGI(EXTERNAL_TEMP_TAG, "device=%s event=start enabled=0 source=%s fallback=unverified supervised_only=1",
                  address_.c_str(), source_.c_str());
         notify();
@@ -121,6 +123,7 @@ namespace samsung_ac
         ++state_.failures;
         ESP_LOGW(EXTERNAL_TEMP_TAG, "device=%s event=fault reason=%s last_sent=%.1f fallback=unverified latched_possible=1 manual_rearm=required",
                  address_.c_str(), reason, state_.transmitted);
+        request_release();
         transition(ExternalTemperaturePhase::Fault, reason, true);
     }
 
@@ -174,11 +177,14 @@ namespace samsung_ac
             ++generation_;
             state_.enabled = false;
             state_.reported_match = false;
+            request_release();
             transition(ExternalTemperaturePhase::Disabled, "manual_disable_fallback_unverified", true);
             return false;
         }
         if (state_.enabled)
             return true;
+        if (release_pending_)
+            return false; // Never let a new write race the pending release.
         if (const char *reason = unsafe_reason())
         {
             if (conflict_ || !config_valid_)
@@ -218,7 +224,10 @@ namespace samsung_ac
             notify();
         }
         if (!state_.enabled)
+        {
+            service_release();
             return;
+        }
         if (const char *reason = unsafe_reason())
         {
             fault(reason);
@@ -288,6 +297,8 @@ namespace samsung_ac
         last_sent_encoded_ = encoded_;
         state_.transmitted = encoded_ / 10.0f;
         ++state_.transmissions;
+        release_needed_ = true;
+        if (options.release_on_stop) state_.release_status = "latched_possible";
         echo_seen_ = false;
         post_tx_report_ = false;
         state_.reported_match = false;
@@ -304,15 +315,100 @@ namespace samsung_ac
         transition(ExternalTemperaturePhase::AwaitEcho, "write_sent_no_acceptance_yet");
     }
 
+    void ExternalRoomTemperature::request_release()
+    {
+        if (!options.release_on_stop || !release_needed_ || release_pending_)
+            return;
+        // Never repeat an attempt or send a speculative reset after an ESP reboot.
+        release_needed_ = false;
+        if (!config_valid_ || conflict_ || !target_->is_bus_ready())
+        {
+            finish_release("blocked_unverified");
+            return;
+        }
+        release_pending_ = true;
+        release_queued_ = false;
+        ++release_generation_;
+        release_requested_at_ = target_->get_miliseconds();
+        state_.release_status = "pending";
+    }
+
+    void ExternalRoomTemperature::finish_release(const char *status)
+    {
+        release_pending_ = false;
+        release_queued_ = false;
+        ++release_generation_;
+        state_.release_status = status;
+        ESP_LOGW(EXTERNAL_TEMP_TAG, "device=%s event=release status=%s fallback=unverified",
+                 address_.c_str(), status);
+        notify();
+    }
+
+    void ExternalRoomTemperature::service_release()
+    {
+        if (!release_pending_)
+            return;
+        // Temperature freshness and operating mode are intentionally not release gates:
+        // losing the external sensor or switching the unit off is precisely why we release.
+        if (conflict_ || !config_valid_ || !target_->is_bus_ready())
+        {
+            finish_release("blocked_unverified");
+            return;
+        }
+        if (target_->get_miliseconds() - release_requested_at_ >= QUEUE_TIMEOUT)
+        {
+            finish_release("timeout_unverified");
+            return;
+        }
+        if (release_queued_)
+            return;
+        auto packet = Packet::create(Address::parse(address_), DataType::Write,
+                                     MessageNumber::VAR_in_temp_external_f, RELEASE_VALUE);
+        packet.sa = Address::parse(source_);
+        release_packet_number_ = packet.command.packetNumber;
+        const uint32_t ticket = release_generation_;
+        release_queued_ = true;
+        const bool accepted = target_->publish_data_once_guarded(release_packet_number_, packet.encode(),
+            [this, ticket]() {
+                if (!release_pending_ || ticket != release_generation_ || state_.enabled)
+                    return false;
+                if (conflict_ || !config_valid_ || !target_->is_bus_ready())
+                {
+                    finish_release("blocked_unverified");
+                    return false;
+                }
+                if (target_->get_miliseconds() - release_requested_at_ >= QUEUE_TIMEOUT)
+                {
+                    finish_release("timeout_unverified");
+                    return false;
+                }
+                return true;
+            },
+            [this, ticket]() {
+                if (!release_pending_ || ticket != release_generation_)
+                    return;
+                release_sent_ = true;
+                release_sent_at_ = target_->get_miliseconds();
+                // TX, ACK or a normal report cannot establish physical sensor restoration.
+                finish_release("sent_unverified");
+            });
+        if (!accepted && release_pending_ && ticket == release_generation_)
+            finish_release("queue_rejected_unverified");
+    }
+
     bool ExternalRoomTemperature::owns_loopback(Packet &packet) const
     {
-        return state_.transmissions && target_->get_miliseconds() - state_.sent_at <= QUEUE_TIMEOUT &&
-            packet.sa.to_string() == source_ && packet.da.to_string() == address_ &&
-            packet.command.dataType == DataType::Write && packet.command.packetNumber == last_sent_packet_number_ &&
-            packet.command.packetType == PacketType::Normal && packet.command.packetInformation &&
-            packet.command.protocolVersion == 2 && packet.command.retryCount == 0 &&
-            packet.messages.size() == 1 && packet.messages[0].messageNumber == MessageNumber::VAR_in_temp_external_f &&
-            static_cast<int16_t>(packet.messages[0].value) == last_sent_encoded_;
+        if (packet.sa.to_string() != source_ || packet.da.to_string() != address_ ||
+            packet.command.dataType != DataType::Write || packet.command.packetType != PacketType::Normal ||
+            !packet.command.packetInformation || packet.command.protocolVersion != 2 || packet.command.retryCount != 0 ||
+            packet.messages.size() != 1 || packet.messages[0].messageNumber != MessageNumber::VAR_in_temp_external_f)
+            return false;
+        const uint32_t now = target_->get_miliseconds();
+        const int16_t encoded = static_cast<int16_t>(packet.messages[0].value);
+        return (state_.transmissions && now - state_.sent_at <= QUEUE_TIMEOUT &&
+                packet.command.packetNumber == last_sent_packet_number_ && encoded == last_sent_encoded_) ||
+               (release_sent_ && now - release_sent_at_ <= QUEUE_TIMEOUT &&
+                packet.command.packetNumber == release_packet_number_ && encoded == RELEASE_VALUE);
     }
 
     void ExternalRoomTemperature::compare_report()

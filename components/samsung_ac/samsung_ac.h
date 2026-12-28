@@ -104,6 +104,16 @@ namespace esphome
         non_nasa_keepalive = value;
       }
 
+      void set_non_nasa_power_source(NonNasaPowerSource value)
+      {
+        non_nasa_power_source = value;
+      }
+
+      void set_non_nasa_mains_voltage(float value)
+      {
+        non_nasa_mains_voltage = value;
+      }
+
       void set_non_nasa_tx_delay_ms(uint16_t value)
       {
         non_nasa_tx_delay_ms = value;
@@ -192,6 +202,21 @@ namespace esphome
         execute_if_device_exists(address, [value](Samsung_AC_Device *dev)
                                  { dev->update_automatic_cleaning(value); });
       }
+      void set_thermo_state(const std::string address, bool value) override
+      {
+        execute_if_device_exists(address, [value](Samsung_AC_Device *dev)
+                                 { dev->update_thermo_state(value); });
+      }
+      void set_defrost_state(const std::string address, bool value) override
+      {
+        execute_if_device_exists(address, [value](Samsung_AC_Device *dev)
+                                 { dev->update_defrost_state(value); });
+      }
+      void set_operation_mode_real(const std::string address, int value) override
+      {
+        execute_if_device_exists(address, [value](Samsung_AC_Device *dev)
+                                 { dev->update_operation_mode_real(value); });
+      }
       void set_silence_mode(const std::string address, bool value) override
       {
         execute_if_device_exists(address, [value](Samsung_AC_Device *dev)
@@ -226,6 +251,12 @@ namespace esphome
       {
         execute_if_device_exists(address, [altmode](Samsung_AC_Device *dev)
                                  { dev->update_altmode(altmode); });
+      }
+
+      void set_reported_preset(const std::string address, ReportedPreset preset) override
+      {
+        execute_if_device_exists(address, [preset](Samsung_AC_Device *dev)
+                                 { dev->update_reported_preset(preset); });
       }
 
       void set_swing_vertical(const std::string address, bool vertical) override

@@ -32,6 +32,12 @@ class ExternalSchemaTest(unittest.TestCase):
         self.assertEqual(e["enable_switch"]["restore_mode"], "DISABLED")
         self.assertEqual(e["update_interval"].total_milliseconds, 45000)
         self.assertEqual(e["max_age"].total_milliseconds, 120000)
+        self.assertFalse(e["experimental_release_on_stop"])
+
+    def test_release_requires_opt_in(self):
+        conf = self.config()
+        conf["external_room_temperature"]["experimental_release_on_stop"] = True
+        self.assertTrue(C.DEVICE_SCHEMA(conf)["external_room_temperature"]["experimental_release_on_stop"])
 
     def test_requires_explicit_acknowledgements(self):
         for key in ("experimental", "acknowledge_latched_temperature", "controller_absent_confirmed"):
@@ -104,13 +110,17 @@ class ExternalSchemaTest(unittest.TestCase):
 
 
 class ExternalDocumentationTest(unittest.TestCase):
-    def generate(self, native):
+    def generate(self, native, release=False):
         doc = (ROOT / "docs_src/wiki/External-Room-Temperature.md").read_text(encoding="utf-8")
         blocks = re.findall(r"```yaml\n(.*?)```", doc, re.S)
         config = yaml.safe_load(blocks[0])
         if native:
             config.update(yaml.safe_load(blocks[1]))
+        if release:
+            config["samsung_ac"]["devices"][0]["external_room_temperature"]["experimental_release_on_stop"] = True
         name = "external-native-example" if native else "external-ha-example"
+        if release:
+            name += "-release"
         scratch = ROOT / ".esphome/issue338"
         scratch.mkdir(parents=True, exist_ok=True)
         config.update({
@@ -128,6 +138,7 @@ class ExternalDocumentationTest(unittest.TestCase):
         generated = (scratch / (name + "-build") / "src/main.cpp").read_text(encoding="utf-8")
         self.assertIn('"20.00.01", "50.00.00"', generated)
         self.assertIn("->set_timing(45000, 120000, 60000, 5000, 90000)", generated)
+        self.assertIn("->set_release_on_stop(" + ("true" if release else "false") + ")", generated)
         self.assertNotIn('"20.00.02", "50.', generated)
         self.assertNotIn('"20.00.00", "50.', generated)
         self.assertNotIn("->turn_on()", generated)
@@ -137,6 +148,9 @@ class ExternalDocumentationTest(unittest.TestCase):
 
     def test_native_sensor_example_generates(self):
         self.generate(True)
+
+    def test_opt_in_release_example_generates(self):
+        self.generate(False, release=True)
 
 
 if __name__ == "__main__":

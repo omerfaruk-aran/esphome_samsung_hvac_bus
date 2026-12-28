@@ -30,6 +30,8 @@ The following Samsung units have been confirmed to work with the NASA protocol:
 - AR12TSFABWKNCV
 - AR12TSFACWKX
 - AC071TNHDKG
+- AM040BXMDEH/EU (DVM S Eco HP outdoor) with AM056NN1DEHEU and AM022NN1PEHEU 1-way cassettes and an AM022TNVDKH/EU NeoForte wall unit
+- AE120MXTPEH (EHS TDM Plus outdoor) with AE260TNWTEH ClimateHub (DHW + underfloor heating) and AE028TNXDEH, AE036TNXDEH and AE056TNXDEH wall units
 
 ### NonNASA Protocol
 
@@ -37,6 +39,7 @@ The following Samsung units have been confirmed to work with the NonNASA protoco
 
 - RJ100F5HXBA
 - AJ050NCJ2EG
+- AJ080RCJ4EG (multi-split outdoor) with four AR09RXWXCWKNEU wall units
 
 ### Non-Compatible Models
 

@@ -88,11 +88,14 @@ namespace esphome
             ENUM_in_state_humidity_percent = 0x4038,
 
             ENUM_in_alt_mode = 0x4060,
+            ENUM_in_wired_controller_sleep = 0x4048, // Sleep as set by the wired controller; the unit then sets 0x4060 = 1
             ENUM_in_water_heater_power = 0x4065,
             ENUM_in_water_heater_mode = 0x4066,
 
             ENUM_in_operation_automatic_cleaning = 0x4111,
             ENUM_in_silence_mode = 0x4046, // ENUM_IN_SILENCE / NASA_CONTROL_SILENCE
+            ENUM_in_state_thermo = 0x4028,  // ENUM_IN_STATE_THERMO: 1 while the unit demands heating/cooling
+            ENUM_in_state_defrost = 0x402e, // ENUM_IN_STATE_DEFROST_MODE
 
             VAR_in_temp_target_f = 0x4201,
             VAR_in_temp_external_f = 0x4203, // Experimental F1/F2 external room input, Write only.
@@ -265,6 +268,7 @@ namespace esphome
             void publish_request(MessageTarget *target, const std::string &address, ProtocolRequest &request) override;
             void protocol_update(MessageTarget *target) override;
             void enable_display_light(const std::string &address) override;
+            void refresh_display_light(const std::string &address) override;
             bool process_display_packet(MessageTarget *target, Packet &packet);
             void register_external_temperature(ExternalRoomTemperature *controller);
             void process_external_packet(Packet &packet);

@@ -21,6 +21,8 @@ namespace samsung_ac
         float maximum = 40;
         float max_step = 5;
         float tolerance = 0.5f;
+        // Experimental, explicitly opted in for a supervised model-specific pilot only.
+        bool release_on_stop = false;
         bool debug = false;
         bool debug_raw = false;
     };
@@ -29,6 +31,7 @@ namespace samsung_ac
     {
         ExternalTemperaturePhase phase = ExternalTemperaturePhase::Disabled;
         const char *reason = "startup_fallback_unverified";
+        const char *release_status = "disabled";
         bool enabled = false;
         bool fresh = false;
         bool reported_match = false;
@@ -89,6 +92,18 @@ namespace samsung_ac
         uint8_t last_sent_packet_number_ = 0;
         int16_t last_sent_encoded_ = 0;
         std::vector<uint8_t> frame_;
+        // A release is only attempted after an actual temperature transmission in this boot.
+        bool release_needed_ = false;
+        bool release_pending_ = false;
+        bool release_queued_ = false;
+        bool release_sent_ = false;
+        uint32_t release_generation_ = 0;
+        uint32_t release_requested_at_ = 0;
+        uint32_t release_sent_at_ = 0;
+        uint8_t release_packet_number_ = 0;
+        void request_release();
+        void service_release();
+        void finish_release(const char *status);
 
         static bool valid_address(const std::string &address, uint8_t klass);
         bool valid_temperature(float value) const;

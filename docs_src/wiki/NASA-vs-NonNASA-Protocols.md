@@ -17,9 +17,50 @@ For more technical details, check out the documentation by [Foxhill67](https://w
 
 The **NonNASA protocol** is the older standard that Samsung HVAC systems used. It is more basic and primarily designed to transport essential data between the air conditioner units. Although simpler, it still shares some structural characteristics with the NASA protocol, like the usage of start and end bytes for each message.
 
-If you're looking for a more detailed explanation of the NonNASA protocol, take a look at the efforts made by [DannyDeGaspari](https://github.com/DannyDeGaspari/Samsung-HVAC-buscontrol), who has documented the protocol from the wall controller's perspective.
+If you're looking for a more detailed explanation of the NonNASA protocol, take a look at the efforts made by [DannyDeGaspari](https://github.com/DannyDeGaspari/Samsung-HVAC-buscontrol), who has documented the protocol from the wall controller's perspective. What has been worked out about the messages between indoor and outdoor units is collected in the [NonNASA Protocol Notes](NonNASA-Protocol-Notes.md).
 
 ### Key Characteristics:
 - **Simple Data Transport:** Designed for straightforward communication of basic air conditioner data.
 - **Fewer Data Types Supported:** Primarily supports basic values like temperatures, modes, and error codes.
 - **Limited Data Capacity:** Transfers fewer types of data compared to NASA.
+
+### Presets on NonNASA units (read-only)
+
+NonNASA indoor units report whether **WindFree**, **Quiet** or **Fast** is active (message `23`, seen on AR09RXWXCWKNEU units). When the matching preset is enabled for the device, the climate entity shows it:
+
+```yaml
+capabilities:
+  presets:
+    windfree: true
+    quiet: true
+    fast: true
+```
+
+- **This is read-only.** No bus command is known that sets these modes on a NonNASA unit. Set them with the remote; the preset follows when the next message `23` arrives (about every 14 seconds on the tested units). Selecting one of these presets in Home Assistant does not change the unit: a warning is logged and the entity returns to the preset the unit really has with its next status message.
+- The `name` and `value` configured for a preset are respected. On NonNASA units the `value` is only an identifier, since the unit reports the preset itself and not a number.
+- A preset that the unit reports but that is not enabled for the device is shown as no preset, without a warning.
+- Only one preset can be shown: WindFree wins over Quiet, Quiet over Fast. The remote's Comfort option sets the same bit as Quiet.
+- If the unit stops sending message `23` for 60 seconds, the preset is cleared on the next `20` status message.
+
+### Higher-resolution temperatures on NonNASA units
+
+On supported indoor units, message `2F` reports room, evaporator inlet and evaporator outlet temperatures with 0.1 °C resolution. Valid readings from this message take priority over the whole-degree readings in message `20`.
+
+- If a valid reading for a particular sensor has not arrived for 60 seconds, that sensor falls back to message `20` until valid `2F` data returns.
+- Invalid values are ignored independently for each sensor.
+- The target temperature still comes from message `20`; units that never send `2F` retain their existing behaviour.
+
+### Power and energy on NonNASA units
+
+NonNASA outdoor units report their power in different messages, and some do not report it at all. The source is chosen with `non_nasa_power_source` (default `auto`):
+
+| Source | What it is |
+|---|---|
+| `cmd8d` | The power message of units that send one. |
+| `cmda5` | The unit's own input power in W, renewed once a minute (seen on an AJ080RCJ4EG multi-split, which never sends `8d`). |
+| `cmdf3` | **An estimate**: the mains current of message `f3` times `non_nasa_mains_voltage` (default 230 V), reduced at low load (see below). |
+
+- With `auto` the first of `cmd8d`, `cmda5`, `cmdf3` that the unit sends is used. If that message stops for 3 minutes, the next one takes over; energy keeps counting on the same counter, so nothing is counted twice.
+- The `cmdf3` figure is not a measured power. Checked against a sub-meter on an AJ080RCJ4EG multi split and an AR12RXWXCWKX single split: the `f3` current is the mains current within 0.1 A from 2.7 to 11.4 A, and from 3 A up current times mains voltage is the real power within 3 %. At low load these units do not correct their power factor and only part of current times voltage is real power: about 0.72 at 2.2 A (eleven hours on one unit) and 0.80 at 2.3 A (another user's unit against a whole-house meter). The estimate uses 0.72 up to 2.2 A and a straight line from there to the full product at 2.8 A. Over a night at 2.2 A the plain product was 35 % above the unit's own energy counter, the corrected figure within 5 %. Other models may switch at another current: compare with a meter before you rely on it.
+- Set `non_nasa_mains_voltage` to your usual mains voltage: the estimate scales with it (230 V reads 5 % low at 242 V).
+- Some units (seen on single splits with AR12RXWXCWKNEU indoor units) send an `8d` that holds the indoor unit's state instead of power (byte 4 power and mode, bytes 7-8 room temperature), no `a5`, and no voltage in `f3`. `auto` recognises that `8d` and leaves it out, so such a unit reports from `f3`. If a unit shows power readings that make no sense, name the source with `non_nasa_power_source`.

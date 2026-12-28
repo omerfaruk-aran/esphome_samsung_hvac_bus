@@ -9,9 +9,11 @@ other indoor units. Non-NASA and EHS/F3/F4 zone control are outside its scope.
 **Stopping writes is not a verified fallback to the indoor NTC.** Community reports
 describe the last injected value remaining latched, including continued heating,
 until the air conditioner is power-cycled. Turning this feature OFF, disconnecting
-Home Assistant, rebooting ESPHome, or a sensor fault only stops this sender. None
-proves that the unit has returned to its physical sensor. Unattended/production use
-is blocked by the absence of a proven fallback and physical regulation tests.
+Home Assistant, rebooting ESPHome, or a sensor fault cannot by itself prove
+that the unit has returned to its physical sensor. On 2026-12-28 a community
+tester demonstrated `0x7FFF` release on one multi-split NASA installation in
+heating and idle. The optional draft release mechanism below is unverified on
+the pilot hardware; unattended/production use remains blocked.
 Do not configure automations to enable this switch or re-enable it after faults.
 
 See [Internal sensor restoration investigation](External-Temperature-Recovery.md)
@@ -196,6 +198,28 @@ commands remain available to the operator; their power/mode reports invalidate a
 active injection session. Sensor-step validation retains its last accepted baseline
 across sessions; investigate a large discontinuity instead of repeatedly rearming.
 
+## Experimental one-shot release (default OFF)
+
+`experimental_release_on_stop: true` is a separate per-unit opt-in for supervised
+validation only. Keep it absent/false for ordinary passive or existing draft tests.
+After an actual external temperature write in this ESP boot, a manual disable or
+session fault requests a single NASA `Write 0x4203 = 0x7FFF` from the same
+configured source to the individual indoor address. It cancels any pending normal
+write first. If the bus is unavailable, a conflicting controller is observed,
+the queue rejects the operation or its five-second deadline expires, it does not
+retry. It cannot issue a release after power loss or reboot, and cannot guarantee
+that a delivered frame is obeyed. No installer settings, `0x8000`, or
+`0xFFFF` are sent. The regular temperature checks and manual re-arm requirements
+remain in place.
+
+When opted in, the status diagnostic appends `release=pending`,
+`release=sent_unverified`, or a blocked/timeout/rejected unverified result.
+Even a received ACK or normal temperature report does not prove the selected
+sensor. Verify independent room measurements and actual control response in
+each operating mode before considering the model supported. Cached HA values
+remain a freshness limitation; the sender cannot distinguish a repeated cached
+float from a new measurement. The existing source expiry applies if updates stop.
+
 ## Logs and supervised pilot procedure
 
 For transaction logs add to the existing logger configuration:
@@ -227,17 +251,17 @@ state=reported_match reason=echo_and_report_match_not_control_proof
 event=fault reason=sensor_stale last_sent=21.3 fallback=unverified latched_possible=1 manual_rearm=required
 ```
 
-Before any Office pilot, capture the idle F1/F2 bus, identify every controller and
+Before any single-unit pilot, capture the idle F1/F2 bus, identify every controller and
 verify addressing/electrical compatibility. Establish a supervised manufacturer-
-appropriate power-isolation/recovery procedure first. Keep Living and Kitchen
-outside the feature. Observe baseline power/mode, internal report, external source,
-setpoint, room conditions and actuator/compressor behavior. Manually enable Office
-only and retain raw traces with timestamps. Independently test Cool and Heat and
+appropriate power-isolation/recovery procedure first. Keep all other indoor
+units outside the feature. Observe baseline power/mode, internal report, external source,
+setpoint, room conditions and actuator/compressor behavior. Enable only the selected
+unit on the isolated pilot bus and retain raw traces with timestamps. Independently test Cool and Heat and
 compare the actual regulation response with a separate physical thermometer.
 
 Exercise disconnect, NaN/out-of-range source, stale source, power/mode changes,
 missing echo/report, restart and manual disable while attended. Expect the sender
-to stop; separately determine whether the **unit** still holds the injected value.
+to stop; if the pilot option is enabled and bus conditions allow, a single release is attempted. Separately determine whether the **unit** still holds the injected value.
 Do not infer safe fallback from an OFF switch, ACK, matching report, or lack of new
 writes. No physical test, deployed firmware, flash or recovery procedure has been
 performed or certified by the offline regression tests.

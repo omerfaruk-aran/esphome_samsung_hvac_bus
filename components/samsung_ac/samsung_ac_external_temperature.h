@@ -18,6 +18,7 @@ namespace samsung_ac
         void set_timing(uint32_t interval, uint32_t max_age, uint32_t observation, uint32_t response, uint32_t verification);
         void set_limits(float minimum, float maximum, float step, float tolerance);
         void set_logging(bool debug, bool raw);
+        void set_release_on_stop(bool enabled) { model_->options.release_on_stop = enabled; }
         void set_input_sensor(sensor::Sensor *value) { input_diagnostic_ = value; }
         void set_sent_sensor(sensor::Sensor *value) { sent_diagnostic_ = value; }
         void set_reported_sensor(sensor::Sensor *value) { reported_diagnostic_ = value; }

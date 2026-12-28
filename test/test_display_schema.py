@@ -5,6 +5,7 @@ from pathlib import Path
 import unittest
 
 import esphome.config_validation as cv
+from esphome.core import CORE
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -15,6 +16,10 @@ SPEC.loader.exec_module(COMPONENT)
 
 
 class DisplaySchemaTest(unittest.TestCase):
+    def setUp(self):
+        # ESPHome remembers entity names across validations; each test is a separate config
+        CORE.reset()
+
     def test_absent_remains_absent(self):
         for address in ("00", "20.00.02"):
             config = COMPONENT.DEVICE_SCHEMA({"address": address})
@@ -33,6 +38,25 @@ class DisplaySchemaTest(unittest.TestCase):
         self.assertIn("state_valid", config["display_light"])
         self.assertEqual(config["address"], "20.0a.ff")
         self.assertEqual(config["display_light"]["restore_mode"], "DISABLED")
+
+    def test_optional_manual_refresh(self):
+        config = COMPONENT.DEVICE_SCHEMA(
+            {
+                "address": "20.00.01",
+                "display_light": {
+                    "name": "Bedroom Display Light",
+                    "state_valid": {"name": "Display State Valid"},
+                    "refresh": {"name": "Bedroom Refresh Display Light"},
+                },
+            }
+        )
+        self.assertIn("refresh", config["display_light"])
+        self.assertIn("state_valid", config["display_light"])
+
+        without_button = COMPONENT.DEVICE_SCHEMA(
+            {"address": "20.00.01", "display_light": {"name": "Display"}}
+        )
+        self.assertNotIn("refresh", without_button["display_light"])
 
     def test_reject_other_addresses(self):
         for address in ("00", "10.00.00", "30.00.00", "20.00", "20.gg.00", "20.00.001"):

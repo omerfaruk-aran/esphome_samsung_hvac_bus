@@ -1,27 +1,47 @@
 # Internal sensor restoration after external temperature injection
 
-Investigation date: 2026-11-04. Scope: PR #406, NASA F1/F2 sender.
+Investigation dates: 2026-11-04 and 2026-12-28. Scope: PR #406, NASA F1/F2 sender.
 **HARDWARE INJECTION AND NTC RESTORATION NOT TESTED by this implementation.**
 
-## Decision
+## Decision — updated 2026-12-28
 
-No documented, nonvolatile-safe, model-independent NASA method for restoring the
-indoor NTC after `0x4203` injection was found in the sources below. This is a bounded
-research finding, not proof that Samsung has no such mechanism. Missing evidence
-includes a manufacturer-defined release message, its persistence semantics, and
-physical recovery tests on the actual indoor model and firmware.
+The November finding below remains historical: no manufacturer-documented,
+model-independent release was identified then. New community evidence changes the
+model-specific picture. [Lukas (wexmake), #338](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/338#issuecomment-8147810973)
+reports that a single F1/F2 `Write 0x4203 = 0x7FFF` from class `0x50` released the
+latched temperature on an AJ052TXJ3KG/EU multi-split with two AR60F09 and one
+AR60F12 indoor units. The internal sensor tracked changing conditions again
+while heating and after bus/IR off/on. A fresh normal external write was also
+accepted again. These are reported observations, not a manufacturer guarantee.
 
-Keep the sender disabled by default and the PR in draft. There is no automatic
-fallback packet, sensor-selection command, service-option change, or power cycle.
-Unattended injection remains blocked. Software stopping safely does not guarantee
-that the air conditioner reaches a safe physical state.
+Earlier [tests from the same reporter](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/338#issuecomment-8146271455)
+showed that `0x8000` and `0xFFFF` instead became invalid physical-temperature
+references. Never send them as release markers. Heating tests and idle tests on
+one multi-split system cannot establish cooling, single-split, EHS or other
+firmware behavior. Raw request/response traces and the new watchdog test are
+still requested.
+
+The draft now supports a **default-OFF, explicit supervised-pilot-only**
+`experimental_release_on_stop` option. After an actual measurement write in
+the current ESP boot, disabling or faulting the sender may queue one
+`0x7FFF` release using the existing guarded NASA single-shot transport. A
+controller conflict, unavailable bus, expiry or queue rejection blocks the
+attempt. An unsent measurement never triggers release. There is no boot-time
+release, retry, automatic rearm or power-cycle behavior. The status
+`sent_unverified` means only that the release frame was transmitted, not
+that the physical NTC was restored.
+
+Keep PR #406 in draft. Unattended/production operation remains blocked; a
+crashed/unpowered ESP cannot send a release. Before any hardware test, establish
+an independent manufacturer-appropriate stop/recovery procedure. No live unit
+has been tested with this implementation.
 
 ## Three different outcomes
 
 | Outcome | Evidence required | Current implementation |
 | --- | --- | --- |
 | Stop transmission | No new writes; queued generations canceled | `enable(false)`, faults, and send-time guards stop this sender. This does not clear a value already held by the indoor unit. |
-| Change selected sensor | Model-specific, manufacturer-defined selection semantics and readback | Not implemented. Echoing a value or displaying it does not identify the physical sensor selected in every control path. |
+| Change selected sensor | Model-specific selection semantics and readback | Optional one-shot release attempt; echoing a value or displaying it does not identify the physical sensor selected in every control path. |
 | Restore physical NTC control | Independently measured room conditions and regulation response in each mode, with known configuration and no injector | Unverified. An OFF switch, reboot, ACK, `Response 0x4203`, or matching `Notification 0x4204` cannot certify this. |
 
 ## Evidence matrix
@@ -29,10 +49,11 @@ that the air conditioner reaches a safe physical state.
 Confidence describes the evidence within its stated scope, not universal applicability.
 Manufacturer documentation is high confidence for that product's documented interface;
 community observations are medium confidence for the reported setup; extrapolations
-and unnamed-model claims are low confidence. No row verifies fallback on Office.
+and unnamed-model claims are low confidence. No row verifies fallback on the intended pilot unit.
 
 | Source | Scope and observation | Confidence / limitation |
 | --- | --- | --- |
+| [wexmake, #338](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/338#issuecomment-8147810973) | AJ052TXJ3KG/EU, three wall units: release with `0x7FFF` during heating and idle; internal readings continue after bus/IR off/on. | Medium for that system; firmware, cooling, other models, watchdog and raw response evidence remain open. |
 | [dettofatto, #338](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/338#issuecomment-4883277024) | AJ080TXJ4KG with R09TXEAAWKNEU: F1/F2 `Write 0x4203`, source class `0x50`; `0x4204` reportedly follows after about 30 seconds. | Medium, model-specific injection evidence. The author later clarifies this was cooling testing; no restoration procedure demonstrated. |
 | [Latching and decoder correction](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/338#issuecomment-5624904752) | Reporter says the last value persists when transmissions stop. Earlier YAML scanned arbitrary byte pairs and could fabricate plausible temperatures. | Medium hazard evidence; indefinite persistence is a reporter claim, not a manufacturer guarantee across models. Only CRC-validated, message-aligned traces are usable. |
 | [Cool/Heat setup](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/338#issuecomment-5632219119), [behavioral follow-up](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/338#issuecomment-5633289467) | AJ040TXJ2KG/EU with AJ026TN1DKG/EU: heating echoes injected values but reportedly regulates using internal temperature; cooling follows external values. | Medium; separate mode behavior and fan-response observations, not controlled manufacturer validation. Echo is insufficient. |
@@ -59,7 +80,7 @@ Packet type, addresses, controller firmware, bus electrical interface and servic
 configuration are part of the evidence. Never derive a reset by inverting a reported
 enable bit. `0x4201` is the setpoint, not an internal NTC value to copy as fallback.
 Zero, `0xFFFF`, `0x8000`, and the last measured room value are not proven release
-tokens. No new candidate packet is built or transmitted by this work.
+tokens. The December pilot implementation only supports the reported `0x7FFF` marker, with explicit opt-in; no other candidate or service setting is written.
 
 Service-setting prerequisites must be verified against the exact indoor/outdoor
 and remote models and manual revisions by Samsung service personnel. Record the
@@ -132,6 +153,8 @@ but do not certify it or prove that persistent sensor-selection options were cle
 
 ## Offline regression boundary
 
+The descriptions and results dated 2026-11-04 in this section are historical. The December opt-in release path is additionally covered by native tests for exact wire encoding, manual disable and stale/invalid input, unverified status, cancellation, rejection, timeout, conflicting controllers, and no startup release.
+
 ### Existing implementation reviewed
 
 `components/samsung_ac/protocol_nasa.h` maps `0x4201` to setpoint, `0x4203`
@@ -149,7 +172,7 @@ Response leads to AwaitReport; post-send matching Notification permits Following
 (reported match, not physical-control verification). ACK cannot satisfy the echo
 deadline. `fault()` disables and invalidates queued work. `enable(false)` clears
 reported-match evidence and explicitly reports unverified fallback. There is no
-RestoreNTC state, selected-physical-sensor diagnostic, or release operation.
+RestoreNTC state, selected-physical-sensor diagnostic, or release operation in the November implementation. The December opt-in operation never claims restoration.
 
 ### Test scope
 

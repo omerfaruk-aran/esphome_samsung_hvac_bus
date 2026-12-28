@@ -386,6 +386,113 @@ static void test_absent_and_climate_only()
     assert(target.states.empty());
 }
 
+static void test_manual_refresh()
+{
+    NasaProtocol protocol;
+    DisplayTarget target;
+    protocol.refresh_display_light("20.00.02");
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.empty()); // Opt-in: no display configured.
+
+    protocol.enable_display_light("20.00.02");
+    protocol.protocol_update(&target);
+    auto first = target.last_packet();
+    handle(protocol, target, reply(first, DataType::Response, 1));
+    assert(target.confirmed() == 1 && target.states.back().second.value());
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 1); // No periodic polling.
+
+    protocol.refresh_display_light("20.00.03"); // Unconfigured device.
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 1);
+
+    protocol.refresh_display_light("20.00.02");
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 2);
+    auto refresh = target.last_packet();
+    assert(refresh.command.dataType == DataType::Read);
+    assert(refresh.da.to_string() == "20.00.02");
+    assert(refresh.messages.size() == 1);
+    assert(refresh.messages[0].messageNumber == MessageNumber::ENUM_in_display_light);
+    handle(protocol, target, reply(refresh, DataType::Response, 0));
+    assert(target.confirmed() == 2 && !target.states.back().second.value());
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 2);
+
+    // Rapid presses coalesce; a press during an in-flight Read requests
+    // exactly one later Read, instead of trusting a superseded snapshot.
+    protocol.refresh_display_light("20.00.02");
+    protocol.refresh_display_light("20.00.02");
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 3);
+    auto old_read = target.last_packet();
+    protocol.refresh_display_light("20.00.02");
+    handle(protocol, target, reply(old_read, DataType::Response, 1));
+    assert(!target.states.back().second.has_value());
+    assert(target.confirmed() == 2);
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 4);
+    auto last_read = target.last_packet();
+    assert(last_read.command.dataType == DataType::Read);
+    handle(protocol, target, reply(last_read, DataType::Response, 1));
+    assert(target.confirmed() == 3 && target.states.back().second.value());
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 4);
+}
+
+// The last selected preset wins while the previous one is still queued (wired controller Sleep, 0x4048).
+static int queued_value(const Packet &packet, MessageNumber number)
+{
+    int found = -1;
+    for (const auto &message : packet.messages)
+        if (message.messageNumber == number)
+        {
+            assert(found == -1);
+            found = message.value;
+        }
+    return found;
+}
+
+static Packet send_presets(vector<ProtocolRequest> requests)
+{
+    NasaProtocol protocol;
+    DisplayTarget target;
+    for (auto &request : requests)
+        protocol.publish_request(&target, "20.00.02", request);
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 1);
+    return target.last_packet();
+}
+
+static void test_wired_sleep_quick_transitions()
+{
+    ProtocolRequest sleep, quiet, leave_sleep;
+    sleep.sleep_wired_controller = true;
+    quiet.alt_mode = 2;
+    leave_sleep.sleep_wired_controller = false; // Unit already in Sleep
+    leave_sleep.alt_mode = 2;
+
+    // Sleep, then Quiet before the unit reports Sleep: only Quiet is sent
+    auto packet = send_presets({sleep, quiet});
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == 2);
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == -1);
+
+    // Quiet, then Sleep: only the wired Sleep is sent
+    packet = send_presets({quiet, sleep});
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == 1);
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == -1);
+
+    // In Sleep: Quiet then Sleep again keeps the unit in Sleep
+    packet = send_presets({leave_sleep, sleep});
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == 1);
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == -1);
+
+    // In Sleep: Sleep, then Quiet (request still sees Sleep) leaves Sleep
+    packet = send_presets({sleep, leave_sleep});
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == 0);
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == 2);
+}
+
 int main()
 {
     test_encoding();
@@ -397,5 +504,7 @@ int main()
     test_callback_can_enqueue_next_command();
     test_absent_and_climate_only();
     test_decoder_and_power_refresh();
+    test_manual_refresh();
+    test_wired_sleep_quick_transitions();
     cout << "NASA display tests passed" << endl;
 }

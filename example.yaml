@@ -56,6 +56,21 @@ samsung_ac:
   # This increases bus traffic slightly; disable if you don't need idle telemetry.
   non_nasa_keepalive: true
 
+  # (Non-NASA only) Which message the outdoor power and energy are taken from.
+  #   auto  (default) the first of Cmd8D, CmdA5 and CmdF3 that the unit sends; if a source stops for
+  #         3 minutes the next one takes over.
+  #   cmd8d the power message of units that send one.
+  #   cmda5 the unit's own input power in W (seen on an AJ080RCJ4EG multi-split).
+  #   cmdf3 an ESTIMATE: mains current x non_nasa_mains_voltage, reduced below 2.8 A where the units
+  #         measured do not correct their power factor. Not a measured power: compare it with a
+  #         real meter before you rely on it.
+  # Some units (seen on single splits with AR12RXWXCWKNEU indoor units) send a Cmd8D that holds
+  # the indoor unit's state instead of power and no CmdA5: auto leaves that Cmd8D out and uses
+  # CmdF3. If your power readings make no sense, name the source here.
+  #non_nasa_power_source: auto
+  # (Non-NASA only) Mains voltage in V for the CmdF3 power estimate. Default 230.
+  #non_nasa_mains_voltage: 230
+
   # (Non-NASA only) Optional TX delay before sending frames (in milliseconds).
   # Use this if you see unstable communication (missed responses / collisions) on the bus.
   # 0 = no delay (send immediately). Recommended tuning range: 10–50 ms; 30 ms is a safe starting point.
@@ -84,17 +99,28 @@ samsung_ac:
   # - turbo_mode is enabled by default; set it to false if your unit has no Turbo fan speed
   # - fan_mode_medium (default false) names the middle speed "medium" instead of "middle",
   #   so Home Assistant lists auto, low, medium, high (with "middle" it shows after "high")
+  # - hvac_action (default false, NASA only) reports what the unit is doing (heating, cooling, idle...)
+  #   based on the thermo state (0x4028). Tested on AC052RNMDKG; please report how it works on yours.
+  # - defrosting_action (default false, NASA only, needs hvac_action) reports "defrosting" while the unit
+  #   defrosts; otherwise it is reported as "idle". Needs ESPHome 2026.3.0 or newer (older versions
+  #   keep reporting "idle") and Home Assistant 2026.11.1 or newer (home-assistant/core#189776);
+  #   with an older Home Assistant the climate entity becomes unknown while defrosting.
   # You can set these globally here, or override per indoor unit under `devices:`
   capabilities:
     fan_modes: true
     turbo_mode: true
     #fan_mode_medium: true
+    #hvac_action: true
+    #defrosting_action: true
     vertical_swing: true
     horizontal_swing: true
     # Presets define special AC modes like Windfree, Eco, and so on. 
     # The following modes are available: sleep, quiet, fast, longreach, windfree, eco.
     # Note: the "quiet" preset (0x4060 = 2) is not the silence mode of Samsung wired controllers;
     # for that use the per-device silence_mode switch (NASA only).
+    # NonNASA units: quiet, fast and windfree are read-only. The preset shows what the unit reports
+    # (set it with the remote); selecting one in Home Assistant does not change the unit, and the
+    # preset shown returns to the real one within a few seconds.
     presets: 
       # Short version - a quick and simple way to enable presets.
       quiet: true
@@ -102,6 +128,11 @@ samsung_ac:
       fast:
         name: "Fast cooling"
         enabled: true
+      # Sleep with wired_controller: true (NASA only) is set through 0x4048, like the Sleep button of
+      # Samsung wired controllers, so the controller shows its Sleep icon. The unit then sets 0x4060 = 1, so value must stay 1.
+      #sleep:
+      #  enabled: true
+      #  wired_controller: true
 
   devices:
     # Skip everything below on the first run! Wait a minute, watch your ESPHome logs until you see the "Discovered devices:" section and you see some addresses:
@@ -167,11 +198,16 @@ samsung_ac:
       # Optional NASA indoor display control: ON = illuminated, OFF = dark (0x4016).
       # Remove this block to disable all display-related commands and reads.
       # No automatic display manipulation is performed when the AC powers on.
+      # Optional refresh button reads the current display state after an IR remote or
+      # SmartThings change; it does not change the light or poll periodically.
+      # Uncomment the entire block to enable display control and manual refresh.
       # See docs_src/wiki/Display-Light.md for compatibility and state limitations.
       # display_light:
       #   name: "Kitchen display light"
       #   state_valid:
       #     name: "Kitchen display light state valid"
+      #   refresh:
+      #     name: "Kitchen refresh display light"
 
       # If your AC sits near or inside the ceiling, the reported room temperature is often a little bit heigher then whats 
       # measured below. This property can be used to correct that value.
@@ -185,7 +221,7 @@ samsung_ac:
       indoor_eva_out_temperature:
         name: "Kitchen EVA Out temperature"
 
-      # Only supported on NASA devices
+      # NASA: 0x4038. Non-NASA: the humidity the indoor unit reports in Cmd24.
       room_humidity:
         name: "Kitchen humidity"
       
@@ -221,6 +257,13 @@ samsung_ac:
           type: binary
           device_class: heat
           entity_category: diagnostic
+
+        # Non-NASA units publish more readings this way, for example the filter run time in
+        # hours. The wiki page "NonNASA Protocol Notes" lists the numbers.
+        # - name: "Kitchen filter run time"
+        #   message: 0x1C29
+        #   unit_of_measurement: h
+        #   accuracy_decimals: 1
       
     - address: "10.00.00" # Outdoor device address as the following components are dependent on an outdoor unit.
       # This sensor captures and monitors specific error codes returned by the HVAC system.
@@ -238,6 +281,7 @@ samsung_ac:
       outdoor_operation_heatcool:
         name: "ODU Heat/Cool"  # Displays whether the outdoor unit is in heating or cooling mode
 
+      # On Non-NASA units the source depends on non_nasa_power_source; from CmdF3 it is an estimate.
       # This sensor measures the instantaneous power consumption of the outdoor unit in Watts.
       # The captured value represents the current power draw of the outdoor HVAC components, helping track energy usage patterns.
       outdoor_instantaneous_power:

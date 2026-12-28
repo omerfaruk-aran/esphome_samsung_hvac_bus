@@ -68,6 +68,149 @@ namespace esphome
 
         std::map<std::string, CumulativeEnergyTracker> cumulative_energy_trackers_;
 
+        // When each indoor unit last sent a valid room, pipe in and pipe out temperature in Cmd2F.
+        // While such a value is fresh it is the one published (0.1 degree) and Cmd20 (whole degrees)
+        // leaves it alone, so the values don't jump between both. A value that Cmd2F has not renewed
+        // for CMD2F_TIMEOUT_MS comes from Cmd20 again. The units seen so far send Cmd2F every 14 s.
+        struct Cmd2FSeen
+        {
+            uint32_t at[3] = {0, 0, 0};
+            bool seen[3] = {false, false, false};
+        };
+        enum Cmd2FValue
+        {
+            CMD2F_ROOM = 0,
+            CMD2F_PIPE_IN = 1,
+            CMD2F_PIPE_OUT = 2
+        };
+        const uint32_t CMD2F_TIMEOUT_MS = 60000;
+        // Outside this range a Cmd2F value is not a temperature (fe0c, -50.0, marks a missing sensor
+        // in other messages of this protocol) and is not published.
+        const float CMD2F_MIN_TEMP = -40.0f;
+        const float CMD2F_MAX_TEMP = 100.0f;
+        std::map<std::string, Cmd2FSeen> cmd2f_seen_;
+
+        static bool cmd2f_valid(float temp)
+        {
+            return temp >= CMD2F_MIN_TEMP && temp <= CMD2F_MAX_TEMP;
+        }
+
+        // True while Cmd2F of this unit keeps that value up to date (unsigned difference: safe across
+        // the millis() wraparound)
+        static bool cmd2f_fresh(const std::string &address, Cmd2FValue value, uint32_t now)
+        {
+            auto it = cmd2f_seen_.find(address);
+            return it != cmd2f_seen_.end() && it->second.seen[value] &&
+                   (uint32_t)(now - it->second.at[value]) < CMD2F_TIMEOUT_MS;
+        }
+
+        // Preset of each indoor unit as last reported in Cmd23, and when. Cmd20 repeats it, so that a
+        // preset selected in Home Assistant (which cannot be set over the bus) is replaced by the real
+        // one again. A report older than CMD23_TIMEOUT_MS no longer counts: the unit then shows no
+        // preset. The units seen so far send Cmd23 every 14 s.
+        struct ReportedPresetSeen
+        {
+            ReportedPreset preset = ReportedPreset::None;
+            uint32_t at = 0;
+        };
+        const uint32_t CMD23_TIMEOUT_MS = 60000;
+        std::map<std::string, ReportedPresetSeen> last_reported_presets_;
+
+        // When each outdoor unit last sent each power message. Some units send Cmd8D with the power,
+        // others (seen on an AJ080RCJ4EG multi-split) never send it and report CmdA5 and CmdF3
+        // instead. Power and energy are published from one source per unit at a time, so that the
+        // energy is not counted twice. With non_nasa_power_source: auto that is the first of Cmd8D,
+        // CmdA5 and CmdF3 that arrived within POWER_SOURCE_TIMEOUT_MS; the timeout is three times
+        // the slowest interval seen (CmdA5 is renewed once a minute). Units exist whose Cmd8D holds
+        // other data than power; auto leaves such a Cmd8D out (see the decoding of Cmd8D).
+        struct PowerSources
+        {
+            uint32_t at[4] = {0, 0, 0, 0}; // indexed by NonNasaPowerSource
+            bool seen[4] = {false, false, false, false};
+        };
+        const uint32_t POWER_SOURCE_TIMEOUT_MS = 180000;
+
+        std::map<std::string, PowerSources> power_sources_;
+
+        // Outdoor units whose CmdF3 leaves the DC link voltage 0 (single splits seen so far). They
+        // send it in CmdF4 instead, which is used for the voltage sensor only for these units.
+        std::map<std::string, bool> voltage_from_cmdf4_;
+
+        // Readings below are inferred from logs of an AJ080RCJ4EG multi split with four
+        // AR09RXWXCWKNEU indoor units and of an AR12RXWXCWKNEU single split. They are published as
+        // custom sensors under the number (command << 8) | byte, like the CmdF0 readings; paged
+        // Cmd1C adds the page: 0x1C00 | page << 4 | byte. docs_src/wiki/NonNASA-Protocol-Notes.md
+        // lists them.
+        static uint16_t raw_word(const NonNasaCommandRaw &raw, uint8_t byte)
+        {
+            return ((uint16_t)raw.data[byte - 4] << 8) | raw.data[byte - 3]; // raw.data starts at byte 4
+        }
+
+        // A stored error code holds one decimal digit in every four bits: 0x0554 is E554
+        static float error_history_code(uint16_t word)
+        {
+            return (float)(((word >> 12) & 0xF) * 1000 + ((word >> 8) & 0xF) * 100 + ((word >> 4) & 0xF) * 10 + (word & 0xF));
+        }
+
+        // Pipe temperature of a port in 0.1 degrees; a port without a sensor sends 0xFE0C
+        static void publish_port_temperature(MessageTarget *target, const std::string &address, uint16_t number, uint16_t word)
+        {
+            if (word != 0xFE0C)
+                target->set_custom_sensor(address, number, (float)(int16_t)word / 10);
+        }
+
+        // Notes that the unit sent this power message, and tells whether it is the one to publish
+        // power and energy from now (unsigned differences: safe across the millis() wraparound)
+        static bool power_source_active(const std::string &address, NonNasaPowerSource source, uint32_t now)
+        {
+            PowerSources &sources = power_sources_[address];
+            const uint8_t index = static_cast<uint8_t>(source);
+            sources.at[index] = now;
+            sources.seen[index] = true;
+            if (non_nasa_power_source != NonNasaPowerSource::Auto)
+                return source == non_nasa_power_source;
+            for (uint8_t i = static_cast<uint8_t>(NonNasaPowerSource::Cmd8D); i < index; i++)
+            {
+                if (sources.seen[i] && (uint32_t)(now - sources.at[i]) < POWER_SOURCE_TIMEOUT_MS)
+                    return false; // a source that comes first still reports
+            }
+            return true;
+        }
+
+        // Share of current times mains voltage that is real power, for the estimate from CmdF3.
+        // Measured on an AJ080RCJ4EG multi split and on an AR12RXWXCWKX single split against a
+        // sub-meter and the units' own figures, and by another user on a third unit: about 0.72 up
+        // to 2.2 A (eleven hours at that current), 0.80 at 2.3 A, 1.0 from 3.0 A (within 3 % up to
+        // 11.4 A). At low load these units do not correct their power factor. Between 2.3 and
+        // 3.0 A nothing steady was measured; the straight line from 2.2 to 2.8 A fits the points
+        // on both sides.
+        const float F3_LOW_LOAD_POWER_FACTOR = 0.72f;
+        const float F3_LOW_LOAD_BELOW_A = 2.2f;
+        const float F3_FULL_POWER_FACTOR_FROM_A = 2.8f;
+
+        static float f3_power_factor(float current_a)
+        {
+            if (current_a <= F3_LOW_LOAD_BELOW_A)
+                return F3_LOW_LOAD_POWER_FACTOR;
+            if (current_a >= F3_FULL_POWER_FACTOR_FROM_A)
+                return 1.0f;
+            return F3_LOW_LOAD_POWER_FACTOR + (1.0f - F3_LOW_LOAD_POWER_FACTOR) * (current_a - F3_LOW_LOAD_BELOW_A) /
+                                                  (F3_FULL_POWER_FACTOR_FROM_A - F3_LOW_LOAD_BELOW_A);
+        }
+
+        static bool update_cumulative_energy_tracker(CumulativeEnergyTracker &tracker, float current_power_w, uint32_t now);
+
+        // Feeds the one energy counter of the unit and publishes power and energy
+        static void publish_power_and_energy(MessageTarget *target, const std::string &address, float power_w, uint32_t now)
+        {
+            target->set_outdoor_instantaneous_power(address, power_w);
+            // Trapezoidal integration; the helper handles wraparound, the first update and long gaps.
+            // The sensor has the filter multiply: 0.001 and the unit kWh, so Wh are published.
+            CumulativeEnergyTracker &tracker = cumulative_energy_trackers_[address];
+            update_cumulative_energy_tracker(tracker, power_w, now);
+            target->set_outdoor_cumulative_energy(address, static_cast<float>(tracker.accumulated_energy_kwh * 1000.0));
+        }
+
         // Energy calculation constants
         // MIN_DELTA_MS: Minimum time delta between energy updates (100ms)
         //   - Skips calculations for very small intervals (negligible energy)
@@ -371,6 +514,24 @@ namespace esphome
             return str;
         }
 
+        std::string NonNasaCommand2F::to_string()
+        {
+            std::string str;
+            str += "room_temp:" + std::to_string(room_temp) + "; ";
+            str += "pipe_in:" + std::to_string(pipe_in) + "; ";
+            str += "pipe_out:" + std::to_string(pipe_out);
+            return str;
+        }
+
+        std::string NonNasaCommand23::to_string()
+        {
+            std::string str;
+            str += "windfree:" + std::to_string(windfree ? 1 : 0) + "; ";
+            str += "quiet:" + std::to_string(quiet ? 1 : 0) + "; ";
+            str += "fast:" + std::to_string(fast ? 1 : 0);
+            return str;
+        }
+
         std::string NonNasaCommandC0::to_string()
         {
             std::string str;
@@ -413,7 +574,7 @@ namespace esphome
             str += "inverter_target_frequency[Hz]:" + std::to_string(inverter_target_frequency_hz) + "; ";
             str += "inverter_current_frequency[Hz]:" + std::to_string(inverter_current_frequency_hz) + "; ";
             str += "ou_bldc_fan:" + std::to_string(outdoor_unit_bldc_fan ? 1 : 0) + "; ";
-            str += "ou_error_code:" + long_to_hex((uint8_t)outdoor_unit_error_code);
+            str += "ou_error_code:" + std::to_string(outdoor_unit_error_code);
             return str;
         }
 
@@ -426,6 +587,11 @@ namespace esphome
             str += "EEV_C:" + std::to_string(outdoor_unit_EEV_C) + "; ";
             str += "EEV_D:" + std::to_string(outdoor_unit_EEV_D);
             return str;
+        }
+
+        std::string NonNasaCommandA5::to_string()
+        {
+            return "input_power[W]:" + std::to_string(input_power_w);
         }
 
         std::string NonNasaCommandF3::to_string()
@@ -453,6 +619,16 @@ namespace esphome
                 str += "command20:{" + command20.to_string() + "}";
                 break;
             }
+            case NonNasaCommand::Cmd2F:
+            {
+                str += "command2F:{" + command2F.to_string() + "}";
+                break;
+            }
+            case NonNasaCommand::Cmd23:
+            {
+                str += "command23:{" + command23.to_string() + "}";
+                break;
+            }
             case NonNasaCommand::CmdC0:
             {
                 str += "commandC0:{" + commandC0.to_string() + "}";
@@ -471,6 +647,11 @@ namespace esphome
             case NonNasaCommand::Cmd8D:
             {
                 str += "command8D:{" + command8D.to_string() + "}";
+                break;
+            }
+            case NonNasaCommand::CmdA5:
+            {
+                str += "commandA5:{" + commandA5.to_string() + "}";
                 break;
             }
             case NonNasaCommand::CmdF0:
@@ -550,6 +731,25 @@ namespace esphome
 
                 return {DecodeResultType::Processed, 14};
 
+            case NonNasaCommand::Cmd2F:
+                // Inferred from logs of AR09RXWXCWKNEU units: signed 16 bit values in 0.1 degrees
+                // Celsius. Bytes 6-7, 8-9 and 10-11 follow the room, pipe in and pipe out
+                // temperatures of Cmd20. Bytes 4-5 are the target the unit itself works with (the
+                // set temperature plus an offset while heating) and are not used.
+                command2F.room_temp = (float)(int16_t)((data[6] << 8) | data[7]) / 10;
+                command2F.pipe_in = (float)(int16_t)((data[8] << 8) | data[9]) / 10;
+                command2F.pipe_out = (float)(int16_t)((data[10] << 8) | data[11]) / 10;
+                return {DecodeResultType::Processed, 14};
+
+            case NonNasaCommand::Cmd23:
+                // Inferred from logs of AR09RXWXCWKNEU units while the options were switched with the
+                // remote. The bits follow the remote within about 10 seconds.
+                command23.fan_rpm = (uint16_t)data[7] * 10; // 0 while the fan stands, 320 to 1200 seen
+                command23.windfree = data[4] & 0b00010000;
+                command23.quiet = data[4] & 0b00100000;
+                command23.fast = (data[4] & 0b00000011) == 0b00000011;
+                return {DecodeResultType::Processed, 14};
+
             case NonNasaCommand::CmdC0:
                 commandC0.outdoor_unit_operation_mode = data[4];
                 commandC0.outdoor_unit_4_way_valve = data[6] & 0b10000000;
@@ -590,6 +790,19 @@ namespace esphome
                 command8D.inverter_current_a = (float)data[8] / 10;                                              // Current in Amps (raw value / 10)
                 command8D.inverter_voltage_v = (float)data[10] * 2;                                              // Voltage in Volts (raw value * 2)
                 command8D.inverter_power_w = command8D.inverter_current_a * 0.1f * command8D.inverter_voltage_v; // Power in Watts
+                // The outdoor units of some single splits (seen with AR12RXWXCWKNEU indoor units and
+                // reported by another user) send a Cmd8D with the state of the indoor unit instead:
+                // byte 4 power and mode (81, 82, 01, 02, 22), byte 5 fan, bytes 7-8 room and 9-10 pipe
+                // temperature in 0.1 degrees, bytes 6 and 11 always 0. Read as power that gives random
+                // figures. No sample of a Cmd8D with power was available to compare with, so only this
+                // pattern is taken as the other variant.
+                command8D.holds_power = !((data[4] & 0x07) != 0 && data[6] == 0 && data[11] == 0);
+                return {DecodeResultType::Processed, 14};
+
+            case NonNasaCommand::CmdA5:
+                // CmdA5 from outdoor unit: its own input power in W, a 16-bit value. The unit renews
+                // it once a minute, as the average of the minute before.
+                commandA5.input_power_w = (data[8] << 8) | data[9];
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdF0:
@@ -602,7 +815,15 @@ namespace esphome
                 commandF0.inverter_target_frequency_hz = data[6];
                 commandF0.inverter_current_frequency_hz = data[7];
                 commandF0.outdoor_unit_bldc_fan = data[8] & 0b00000011;
-                commandF0.outdoor_unit_error_code = data[10];
+                // 16 bit, the number the indoor unit displays after the E: 0x022a = 554 was logged
+                // while an AR12RXWXCWKNEU showed E554. Byte 10 alone would read 2.
+                // With byte 11 zero the value stays what it was before, byte 10 alone, in case a unit
+                // sends a one-byte code there. No frame of that kind is known; the cost is that the
+                // 16-bit codes 256, 512 and 768 would read 1, 2 and 3.
+                if (data[11] == 0)
+                    commandF0.outdoor_unit_error_code = data[10];
+                else
+                    commandF0.outdoor_unit_error_code = ((uint16_t)data[10] << 8) | data[11];
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdF1:
@@ -617,7 +838,12 @@ namespace esphome
                 commandF3.inverter_total_capacity_requirement_kw = (float)data[5] / 10;
                 commandF3.inverter_current_a = (float)data[8] / 10;
                 commandF3.inverter_voltage_v = (float)data[9] * 2;
-                commandF3.inverter_power_w = commandF3.inverter_current_a * 0.1f * commandF3.inverter_voltage_v;
+                // An estimate: the current times the configured mains voltage, times the share of it
+                // that is real power at that current. The current is the mains current (within 0.1 A
+                // of a sub-meter from 2.7 to 11.4 A); the voltage of this message is the DC link of
+                // the inverter, about 1.3 times the mains voltage, and some units leave it 0.
+                commandF3.inverter_power_w = commandF3.inverter_current_a * non_nasa_mains_voltage *
+                                             f3_power_factor(commandF3.inverter_current_a);
                 return {DecodeResultType::Processed, 14};
 
             default:
@@ -825,7 +1051,9 @@ namespace esphome
 
             if (request.alt_mode)
             {
-                LOGW("change altmode is currently not implemented");
+                // Read only: no control message is known that sets a preset on a Non-NASA unit.
+                // The next Cmd20 shows the preset the unit really has again.
+                LOGW("Presets are read-only on Non-NASA units: the unit keeps its own preset, set it with the remote");
             }
 
             if (request.swing_mode)
@@ -878,6 +1106,99 @@ namespace esphome
             default:
             case NonNasaFanspeed::Auto:
                 return FanMode::Auto;
+            }
+        }
+
+        // Cmd28 of an indoor unit: its option codes and its rated capacity. No decoder struct, the
+        // message is read from the raw data (data[i] is frame byte i + 4).
+        static const NonNasaCommand CMD_IDENTIFICATION = static_cast<NonNasaCommand>(0x28);
+
+        struct IdentificationState
+        {
+            NonNasaIdentification identification;
+            uint8_t halves[3][2][5] = {};
+            bool half_seen[3][2] = {};
+        };
+        static std::map<std::string, IdentificationState> identifications_;
+
+        std::string non_nasa_option_code(const uint8_t *first_half, const uint8_t *second_half)
+        {
+            static const char DIGITS[] = "0123456789ABCDEF";
+            // Twenty digits, two to a byte, the low nibble first
+            bool written = false;
+            char digits[20];
+            for (int i = 0; i < 10; i++)
+            {
+                const uint8_t byte = i < 5 ? first_half[i] : second_half[i - 5];
+                written = written || byte != 0xff;
+                digits[i * 2] = DIGITS[byte & 0x0f];
+                digits[i * 2 + 1] = DIGITS[byte >> 4];
+            }
+            // Four groups of five. The bus leaves out the digit each group begins with: 0, 1, 2 and 3.
+            std::string code;
+            for (int group = 0; group < 4; group++)
+            {
+                if (group > 0)
+                    code += '-';
+                code += DIGITS[group];
+                code.append(digits + group * 5, 5);
+            }
+            return written ? code : "";
+        }
+
+        const NonNasaIdentification *non_nasa_identification(const std::string &address)
+        {
+            const auto found = identifications_.find(address);
+            return found == identifications_.end() ? nullptr : &found->second.identification;
+        }
+
+        static void read_identification(const NonNasaDataPacket &packet)
+        {
+            if (packet.cmd != CMD_IDENTIFICATION || get_address_type(packet.src) != AddressType::Indoor)
+                return;
+
+            const uint8_t *data = packet.commandRaw.data;
+            const uint8_t page = data[0];
+            auto &state = identifications_[packet.src];
+
+            if (page <= 1)
+            {
+                // Three option codes in turn, each in two halves: page 0 and page 1
+                const uint8_t number = data[7];
+                if (number < 1 || number > 3)
+                    return;
+                std::copy(data + 1, data + 6, state.halves[number - 1][page]);
+                state.half_seen[number - 1][page] = true;
+                if (!state.half_seen[number - 1][0] || !state.half_seen[number - 1][1])
+                    return;
+
+                const std::string code = non_nasa_option_code(state.halves[number - 1][0], state.halves[number - 1][1]);
+                std::string &known = state.identification.option_codes[number - 1];
+                if (code == known)
+                    return;
+                known = code;
+                if (code.empty())
+                {
+                    return; // never written: nothing to tell
+                }
+                if (number == 1)
+                {
+                    LOGI("Indoor unit %s: product option code %s", packet.src.c_str(), code.c_str());
+                }
+                else
+                {
+                    LOGI("Indoor unit %s: option code %d is %s", packet.src.c_str(), number, code.c_str());
+                }
+            }
+            else if (page == 2 && data[2] != 0 && data[4] != 0)
+            {
+                const float cooling = data[2] / 10.0f;
+                const float heating = data[4] / 10.0f;
+                if (cooling == state.identification.rated_cooling_kw && heating == state.identification.rated_heating_kw)
+                    return;
+                state.identification.rated_cooling_kw = cooling;
+                state.identification.rated_heating_kw = heating;
+                LOGI("Indoor unit %s: rated capacity %.1f kW cooling, %.1f kW heating", packet.src.c_str(), cooling, heating);
             }
         }
 
@@ -937,6 +1258,8 @@ namespace esphome
             }
 
             target->register_address(nonpacket_.src);
+
+            read_identification(nonpacket_);
 
             // Check if we have a message from the indoor unit. If so, we can assume it is awake.
             if (!indoor_unit_awake && get_address_type(nonpacket_.src) == AddressType::Indoor)
@@ -1026,10 +1349,12 @@ namespace esphome
                 // These are sensor readings and should always be published, regardless of pending control messages
                 // Compare to CmdC0 and Cmd8D handlers which explicitly do not check for pending control messages
                 // Cast to int8_t first to preserve sign (uint8_t wraps negative values), then to float
-                float pipe_in_temp = nonpacket_.command20.pipe_in.to_celsius();
-                float pipe_out_temp = nonpacket_.command20.pipe_out.to_celsius();
-                target->set_indoor_eva_in_temperature(nonpacket_.src, pipe_in_temp);
-                target->set_indoor_eva_out_temperature(nonpacket_.src, pipe_out_temp);
+                // Units that send Cmd2F report these temperatures there with a finer resolution
+                const uint32_t cmd20_now = millis();
+                if (!cmd2f_fresh(nonpacket_.src, CMD2F_PIPE_IN, cmd20_now))
+                    target->set_indoor_eva_in_temperature(nonpacket_.src, nonpacket_.command20.pipe_in.to_celsius());
+                if (!cmd2f_fresh(nonpacket_.src, CMD2F_PIPE_OUT, cmd20_now))
+                    target->set_indoor_eva_out_temperature(nonpacket_.src, nonpacket_.command20.pipe_out.to_celsius());
 
                 if (!pending_control_message)
                 {
@@ -1039,7 +1364,8 @@ namespace esphome
                     target->set_water_outlet_target(nonpacket_.src, false);
                     // TODO
                     target->set_target_water_temperature(nonpacket_.src, false);
-                    target->set_room_temperature(nonpacket_.src, nonpacket_.command20.room_temp.to_celsius());
+                    if (!cmd2f_fresh(nonpacket_.src, CMD2F_ROOM, cmd20_now))
+                        target->set_room_temperature(nonpacket_.src, nonpacket_.command20.room_temp.to_celsius());
                     target->set_power(nonpacket_.src, nonpacket_.command20.power);
                     // TODO
                     target->set_water_heater_power(nonpacket_.src, false);
@@ -1047,8 +1373,14 @@ namespace esphome
                     // TODO
                     target->set_water_heater_mode(nonpacket_.src, nonnasa_water_heater_mode_to_mode(-0));
                     target->set_fanmode(nonpacket_.src, nonnasa_fanspeed_to_fanmode(nonpacket_.command20.fanspeed));
-                    // TODO
-                    target->set_altmode(nonpacket_.src, 0);
+                    // The preset is not part of Cmd20, it comes with Cmd23. Repeat the last report
+                    // while it is fresh (unsigned difference: safe across the millis() wraparound).
+                    {
+                        auto seen = last_reported_presets_.find(nonpacket_.src);
+                        const bool fresh = seen != last_reported_presets_.end() &&
+                                           (uint32_t)(millis() - seen->second.at) < CMD23_TIMEOUT_MS;
+                        target->set_reported_preset(nonpacket_.src, fresh ? seen->second.preset : ReportedPreset::None);
+                    }
                     // Cmd20 swing decode: converting wind_direction to vertical/horizontal booleans
                     target->set_swing_horizontal(nonpacket_.src,
                                                  (nonpacket_.command20.wind_direction == NonNasaWindDirection::Horizontal) ||
@@ -1057,6 +1389,128 @@ namespace esphome
                                                (nonpacket_.command20.wind_direction == NonNasaWindDirection::Vertical) ||
                                                    (nonpacket_.command20.wind_direction == NonNasaWindDirection::FourWay));
                 }
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd2F)
+            {
+                // Cmd2F comes from an indoor unit and repeats the temperatures of Cmd20 in 0.1 degrees.
+                // Sensor readings, published regardless of pending control messages. A value outside
+                // the valid range is skipped; Cmd20 takes that value over once the last valid one is
+                // older than the timeout.
+                const uint32_t now = millis();
+                Cmd2FSeen &seen = cmd2f_seen_[nonpacket_.src];
+                if (cmd2f_valid(nonpacket_.command2F.room_temp))
+                {
+                    seen.at[CMD2F_ROOM] = now;
+                    seen.seen[CMD2F_ROOM] = true;
+                    target->set_room_temperature(nonpacket_.src, nonpacket_.command2F.room_temp);
+                }
+                if (cmd2f_valid(nonpacket_.command2F.pipe_in))
+                {
+                    seen.at[CMD2F_PIPE_IN] = now;
+                    seen.seen[CMD2F_PIPE_IN] = true;
+                    target->set_indoor_eva_in_temperature(nonpacket_.src, nonpacket_.command2F.pipe_in);
+                }
+                if (cmd2f_valid(nonpacket_.command2F.pipe_out))
+                {
+                    seen.at[CMD2F_PIPE_OUT] = now;
+                    seen.seen[CMD2F_PIPE_OUT] = true;
+                    target->set_indoor_eva_out_temperature(nonpacket_.src, nonpacket_.command2F.pipe_out);
+                }
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd23)
+            {
+                // Cmd23 comes from an indoor unit and tells which option is active. Read only: no
+                // control message is known that sets these options. Only one preset can be shown,
+                // WindFree wins over Quiet, Quiet over Fast. The target maps the preset to the value
+                // configured for it.
+                ReportedPreset preset = ReportedPreset::None;
+                if (nonpacket_.command23.windfree)
+                    preset = ReportedPreset::WindFree;
+                else if (nonpacket_.command23.quiet)
+                    preset = ReportedPreset::Quiet;
+                else if (nonpacket_.command23.fast)
+                    preset = ReportedPreset::Fast;
+                ReportedPresetSeen &seen = last_reported_presets_[nonpacket_.src];
+                seen.preset = preset;
+                seen.at = millis();
+                target->set_reported_preset(nonpacket_.src, preset);
+                target->set_custom_sensor(nonpacket_.src, 0x2307, (float)nonpacket_.command23.fan_rpm);
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd24)
+            {
+                // Relative humidity at the sensor of the indoor unit, in percent. Published under the
+                // message number of the NASA humidity so that room_humidity serves both protocols.
+                const uint8_t humidity = nonpacket_.commandRaw.data[9 - 4];
+                if (humidity <= 100)
+                    target->set_custom_sensor(nonpacket_.src, 0x4038, (float)humidity);
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd40)
+            {
+                // What the indoor unit asks of the outdoor unit. Byte 9: its capacity in the present
+                // mode (27 while heating and 21 while cooling on an AR09, 30 while heating on an AR12).
+                // Low bits of byte 11: the level, 0 while it asks nothing; in heating 7 below the
+                // target, 5 and 4 close above it, 3 in cooling. The outdoor unit counts 7 and 3 as
+                // the whole capacity, 5 as 11/16 and 4 as 9/16 of it in the total of CmdF3.
+                target->set_custom_sensor(nonpacket_.src, 0x4009, (float)nonpacket_.commandRaw.data[9 - 4]);
+                target->set_custom_sensor(nonpacket_.src, 0x400B, (float)(nonpacket_.commandRaw.data[11 - 4] & 0x07));
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd1C)
+            {
+                const NonNasaCommandRaw &raw = nonpacket_.commandRaw;
+                const uint8_t page = raw.data[0];
+                if (page == 2)
+                {
+                    // Filter run time: counts 0.1 h while the unit runs, back to 0 with the filter
+                    // reset. At 10000 (1000 h) it stops and the unit shows the filter sign.
+                    target->set_custom_sensor(nonpacket_.src, 0x1C29, (float)raw_word(raw, 9) / 10);
+                }
+                else if (page == 7)
+                {
+                    // The error codes the unit remembers; 0 for an empty place
+                    target->set_custom_sensor(nonpacket_.src, 0x1C75, error_history_code(raw_word(raw, 5)));
+                    target->set_custom_sensor(nonpacket_.src, 0x1C77, error_history_code(raw_word(raw, 7)));
+                    target->set_custom_sensor(nonpacket_.src, 0x1C79, error_history_code(raw_word(raw, 9)));
+                }
+                else if (page == 8)
+                {
+                    target->set_custom_sensor(nonpacket_.src, 0x1C85, error_history_code(raw_word(raw, 5)));
+                    target->set_custom_sensor(nonpacket_.src, 0x1C8A, error_history_code(raw_word(raw, 10)));
+                }
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd16)
+            {
+                // Gas pipe temperatures at the ports of a multi split, port D first
+                const NonNasaCommandRaw &raw = nonpacket_.commandRaw;
+                for (uint8_t byte = 4; byte <= 10; byte += 2)
+                    publish_port_temperature(target, nonpacket_.src, 0x1600 | byte, raw_word(raw, byte));
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd17)
+            {
+                // Liquid pipe temperatures of ports D, C and B (bytes 6, 8 and 10)
+                const NonNasaCommandRaw &raw = nonpacket_.commandRaw;
+                for (uint8_t byte = 6; byte <= 10; byte += 2)
+                    publish_port_temperature(target, nonpacket_.src, 0x1700 | byte, raw_word(raw, byte));
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd18)
+            {
+                // Liquid pipe temperature of port A
+                publish_port_temperature(target, nonpacket_.src, 0x1804, raw_word(nonpacket_.commandRaw, 4));
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::CmdF1)
+            {
+                // Expansion valves of ports A to D in steps; a single split uses the first only
+                target->set_custom_sensor(nonpacket_.src, 0xF104, (float)nonpacket_.commandF1.outdoor_unit_EEV_A);
+                target->set_custom_sensor(nonpacket_.src, 0xF106, (float)nonpacket_.commandF1.outdoor_unit_EEV_B);
+                target->set_custom_sensor(nonpacket_.src, 0xF108, (float)nonpacket_.commandF1.outdoor_unit_EEV_C);
+                target->set_custom_sensor(nonpacket_.src, 0xF10A, (float)nonpacket_.commandF1.outdoor_unit_EEV_D);
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::CmdF4)
+            {
+                // DC link voltage of the inverter in 2 V steps, for units whose CmdF3 has none
+                auto wanted = voltage_from_cmdf4_.find(nonpacket_.src);
+                const uint8_t raw_voltage = nonpacket_.commandRaw.data[6 - 4];
+                if (wanted != voltage_from_cmdf4_.end() && wanted->second && raw_voltage > 0)
+                    target->set_outdoor_voltage(nonpacket_.src, (float)raw_voltage * 2);
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdC0)
             {
@@ -1076,23 +1530,48 @@ namespace esphome
                 // outdoor unit (typically "c8"), while control messages are sent to indoor units.
                 // Outdoor power/energy updates are independent status data and should always be processed.
                 // Note: Following NASA protocol approach - publish raw current value, sensor filter will apply.
-                target->set_outdoor_instantaneous_power(nonpacket_.src, nonpacket_.command8D.inverter_power_w);
-                target->set_outdoor_current(nonpacket_.src, nonpacket_.command8D.inverter_current_a);
-                target->set_outdoor_voltage(nonpacket_.src, nonpacket_.command8D.inverter_voltage_v);
-
-                // Calculate cumulative energy by integrating power over time using trapezoidal rule
-                // The helper function handles all edge cases: wraparound, first update, time delta validation
-                CumulativeEnergyTracker &tracker = cumulative_energy_trackers_[nonpacket_.src];
+                // With non_nasa_power_source set to another message, Cmd8D is not a power message
+                // for this installation and is left alone. A Cmd8D that holds the state of the indoor
+                // unit is no power source either, unless the configuration names Cmd8D.
                 const uint32_t now = millis();
-                update_cumulative_energy_tracker(tracker, nonpacket_.command8D.inverter_power_w, now);
-
-                // Publish cumulative energy
-                // Sensor has filter multiply: 0.001 and unit is kWh
-                // NASA protocol publishes raw value in Wh, filter converts to kWh
-                // So we publish in Wh (accumulated_energy_kwh * 1000), filter converts to kWh
-                // Convert from double to float for API (API requires float)
-                float cumulative_energy_wh = static_cast<float>(tracker.accumulated_energy_kwh * 1000.0);
-                target->set_outdoor_cumulative_energy(nonpacket_.src, cumulative_energy_wh);
+                if ((nonpacket_.command8D.holds_power || non_nasa_power_source == NonNasaPowerSource::Cmd8D) &&
+                    power_source_active(nonpacket_.src, NonNasaPowerSource::Cmd8D, now))
+                {
+                    voltage_from_cmdf4_[nonpacket_.src] = false;
+                    target->set_outdoor_current(nonpacket_.src, nonpacket_.command8D.inverter_current_a);
+                    target->set_outdoor_voltage(nonpacket_.src, nonpacket_.command8D.inverter_voltage_v);
+                    publish_power_and_energy(target, nonpacket_.src, nonpacket_.command8D.inverter_power_w, now);
+                }
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::CmdA5)
+            {
+                // The unit's own input power in W
+                const uint32_t now = millis();
+                if (power_source_active(nonpacket_.src, NonNasaPowerSource::CmdA5, now))
+                    publish_power_and_energy(target, nonpacket_.src, static_cast<float>(nonpacket_.commandA5.input_power_w), now);
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::CmdF3)
+            {
+                const uint32_t now = millis();
+                const bool active = power_source_active(nonpacket_.src, NonNasaPowerSource::CmdF3, now);
+                // Current and voltage come from Cmd8D while that is the power source, else from here
+                PowerSources &sources = power_sources_[nonpacket_.src];
+                const uint8_t cmd8d = static_cast<uint8_t>(NonNasaPowerSource::Cmd8D);
+                const bool cmd8d_reports = (non_nasa_power_source == NonNasaPowerSource::Auto || non_nasa_power_source == NonNasaPowerSource::Cmd8D) &&
+                                           sources.seen[cmd8d] && (uint32_t)(now - sources.at[cmd8d]) < POWER_SOURCE_TIMEOUT_MS;
+                if (!cmd8d_reports)
+                {
+                    // The current sensor's default filter (multiply: 0.1) expects the raw value
+                    target->set_outdoor_current(nonpacket_.src, nonpacket_.commandF3.inverter_current_a * 10.0f);
+                    // DC link voltage of the inverter; units that leave it 0 do not report it
+                    if (nonpacket_.commandF3.inverter_voltage_v > 0)
+                        target->set_outdoor_voltage(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v);
+                }
+                voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v == 0;
+                // Capacity that all indoor units together ask for, in the unit of Cmd40 byte 9
+                target->set_custom_sensor(nonpacket_.src, 0xF305, nonpacket_.commandF3.inverter_total_capacity_requirement_kw * 10.0f);
+                if (active)
+                    publish_power_and_energy(target, nonpacket_.src, nonpacket_.commandF3.inverter_power_w, now);
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdF0)
             {
