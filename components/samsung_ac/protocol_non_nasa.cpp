@@ -1440,7 +1440,9 @@ namespace esphome
             {
                 // Relative humidity at the sensor of the indoor unit, in percent. Published under the
                 // message number of the NASA humidity so that room_humidity serves both protocols.
-                target->set_custom_sensor(nonpacket_.src, 0x4038, (float)nonpacket_.commandRaw.data[9 - 4]);
+                const uint8_t humidity = nonpacket_.commandRaw.data[9 - 4];
+                if (humidity <= 100)
+                    target->set_custom_sensor(nonpacket_.src, 0x4038, (float)humidity);
             }
             else if (nonpacket_.cmd == NonNasaCommand::Cmd40)
             {
@@ -1535,6 +1537,7 @@ namespace esphome
                 if ((nonpacket_.command8D.holds_power || non_nasa_power_source == NonNasaPowerSource::Cmd8D) &&
                     power_source_active(nonpacket_.src, NonNasaPowerSource::Cmd8D, now))
                 {
+                    voltage_from_cmdf4_[nonpacket_.src] = false;
                     target->set_outdoor_current(nonpacket_.src, nonpacket_.command8D.inverter_current_a);
                     target->set_outdoor_voltage(nonpacket_.src, nonpacket_.command8D.inverter_voltage_v);
                     publish_power_and_energy(target, nonpacket_.src, nonpacket_.command8D.inverter_power_w, now);

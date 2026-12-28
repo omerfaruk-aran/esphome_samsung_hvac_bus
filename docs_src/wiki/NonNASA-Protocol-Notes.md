@@ -139,7 +139,7 @@ systems (25 000 `f0` messages) bytes 10 and 11 of `f0` are 0.
 
 | Where | What |
 |---|---|
-| `f0` bytes 10-11 | `02 2a` = 554: the code as a 16-bit number, the digits the display shows after the E. Byte 10 alone reads 2. This is the only `f0` with an error logged so far; `samsung_ac` keeps byte 10 alone while byte 11 is zero. |
+| `f0` bytes 10-11 | `02 2a` = 554: the code as a 16-bit number, the digits the display shows after the E. Byte 10 alone reads 2. This is the only `f0` with an error logged so far; `samsung_ac` keeps byte 10 alone while byte 11 is zero for backward compatibility. That heuristic cannot distinguish 16-bit codes 256, 512 and 768 from legacy codes 1, 2 and 3. |
 | `88` | Bytes 5-6 `02 2a`, byte 7 `c8`, the address of the outdoor unit. |
 | `21` page `45` (from the indoor unit) | Bytes 8-9 `02 2a`. |
 | `c0` byte 5 | Bit `0x10`. |
@@ -250,7 +250,7 @@ the number `(command << 8) | byte`; the pages of `1c` use `0x1C00 | page << 4 | 
 
 | Device | `message` | Reading |
 |--------|-----------|---------|
-| indoor | `0x4038` | Relative humidity at the unit's sensor in % (`24` byte 9). The number of the NASA humidity, so `room_humidity:` works too. |
+| indoor | `0x4038` | Relative humidity at the unit's sensor in % (`24` byte 9). The number of the NASA humidity, so `room_humidity:` works too. Values above 100 are ignored; the scale is inferred, not calibrated. |
 | indoor | `0x2307` | Fan speed of the indoor unit in rpm (`23` byte 7). |
 | indoor | `0x4009` | Capacity of the unit in its present mode (`40` byte 9): 27 while heating and 21 while cooling on an AR09, 30 while heating on an AR12. |
 | indoor | `0x400B` | Level of the capacity request (`40` byte 11, low bits): 0 nothing; heating 7 below the target, 5 and 4 close above it; cooling 3. The outdoor unit counts 7 and 3 as the whole capacity, 5 as 11/16 and 4 as 9/16 of it. |
@@ -262,5 +262,5 @@ the number `(command << 8) | byte`; the pages of `1c` use `0x1C00 | page << 4 | 
 | board `cc` | `0x1804`, `0x170A`, `0x1708`, `0x1706` | Liquid pipe temperature at port A, B, C, D in °C (`18`, `17`). A place without a sensor is not published. |
 
 The voltage sensor of the outdoor unit (`outdoor_voltage`) shows the DC link of the inverter. A
-single split that leaves it 0 in `f3` sends it in `f4` byte 6 (2 V per count), which is used then.
+single split that leaves it 0 in `f3` sends it in `f4` byte 6 (2 V per count), which is used as a fallback. An accepted power-carrying `8d` immediately takes precedence again.
 Board `cc` exists on multi splits only; add it as a device with `address: "cc"` to read its sensors.

@@ -40,6 +40,9 @@ static void test_more_readings()
     // Cmd24: 45 % relative humidity, under the number of the NASA humidity (0x4038 = 16440)
     feed(target, "3200c82400000000002d0000c134");
     assert(custom(target, "00/16440") == 45.0f);
+    // Out-of-range humidity must not replace a valid percent reading.
+    feed(target, "3200c8240000000000ff00001334");
+    assert(custom(target, "00/16440") == 45.0f);
 
     // Cmd40: capacity 27, level 5 (0x4009 = 16393, 0x400B = 16395)
     feed(target, "3200c84020000000601b00459634");
@@ -101,6 +104,12 @@ static void test_voltage_from_cmdf4()
     feed(target, "32c800f43d00a20000000000a334");
     assert(target.last_set_outdoor_voltage_address == "c8");
     assert(target.last_set_outdoor_voltage_value == 324.0f);
+
+    // If a real Cmd8D reading arrives, F4 must not overwrite it before the next F3.
+    feed(target, "32c8008d0000000064003c001d34");
+    assert(target.last_set_outdoor_voltage_value == 120.0f);
+    feed(target, "32c800f43d00a20000000000a334");
+    assert(target.last_set_outdoor_voltage_value == 120.0f);
 }
 
 int main(int argc, char *argv[])
