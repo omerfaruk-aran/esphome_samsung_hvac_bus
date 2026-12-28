@@ -132,6 +132,33 @@ namespace esphome
 
         std::map<std::string, PowerSources> power_sources_;
 
+        // Outdoor units whose CmdF3 leaves the DC link voltage 0 (single splits seen so far). They
+        // send it in CmdF4 instead, which is used for the voltage sensor only for these units.
+        std::map<std::string, bool> voltage_from_cmdf4_;
+
+        // Readings below are inferred from logs of an AJ080RCJ4EG multi split with four
+        // AR09RXWXCWKNEU indoor units and of an AR12RXWXCWKNEU single split. They are published as
+        // custom sensors under the number (command << 8) | byte, like the CmdF0 readings; paged
+        // Cmd1C adds the page: 0x1C00 | page << 4 | byte. docs_src/wiki/NonNASA-Protocol-Notes.md
+        // lists them.
+        static uint16_t raw_word(const NonNasaCommandRaw &raw, uint8_t byte)
+        {
+            return ((uint16_t)raw.data[byte - 4] << 8) | raw.data[byte - 3]; // raw.data starts at byte 4
+        }
+
+        // A stored error code holds one decimal digit in every four bits: 0x0554 is E554
+        static float error_history_code(uint16_t word)
+        {
+            return (float)(((word >> 12) & 0xF) * 1000 + ((word >> 8) & 0xF) * 100 + ((word >> 4) & 0xF) * 10 + (word & 0xF));
+        }
+
+        // Pipe temperature of a port in 0.1 degrees; a port without a sensor sends 0xFE0C
+        static void publish_port_temperature(MessageTarget *target, const std::string &address, uint16_t number, uint16_t word)
+        {
+            if (word != 0xFE0C)
+                target->set_custom_sensor(address, number, (float)(int16_t)word / 10);
+        }
+
         // Notes that the unit sent this power message, and tells whether it is the one to publish
         // power and energy from now (unsigned differences: safe across the millis() wraparound)
         static bool power_source_active(const std::string &address, NonNasaPowerSource source, uint32_t now)
@@ -717,6 +744,7 @@ namespace esphome
             case NonNasaCommand::Cmd23:
                 // Inferred from logs of AR09RXWXCWKNEU units while the options were switched with the
                 // remote. The bits follow the remote within about 10 seconds.
+                command23.fan_rpm = (uint16_t)data[7] * 10; // 0 while the fan stands, 320 to 1200 seen
                 command23.windfree = data[4] & 0b00010000;
                 command23.quiet = data[4] & 0b00100000;
                 command23.fast = (data[4] & 0b00000011) == 0b00000011;
@@ -1303,6 +1331,81 @@ namespace esphome
                 seen.preset = preset;
                 seen.at = millis();
                 target->set_reported_preset(nonpacket_.src, preset);
+                target->set_custom_sensor(nonpacket_.src, 0x2307, (float)nonpacket_.command23.fan_rpm);
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd24)
+            {
+                // Relative humidity at the sensor of the indoor unit, in percent. Published under the
+                // message number of the NASA humidity so that room_humidity serves both protocols.
+                target->set_custom_sensor(nonpacket_.src, 0x4038, (float)nonpacket_.commandRaw.data[9 - 4]);
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd40)
+            {
+                // What the indoor unit asks of the outdoor unit. Byte 9: its capacity in the present
+                // mode (27 while heating and 21 while cooling on an AR09, 30 while heating on an AR12).
+                // Low bits of byte 11: the level, 0 while it asks nothing; in heating 7 below the
+                // target, 5 and 4 close above it, 3 in cooling. The outdoor unit counts 7 and 3 as
+                // the whole capacity, 5 as 11/16 and 4 as 9/16 of it in the total of CmdF3.
+                target->set_custom_sensor(nonpacket_.src, 0x4009, (float)nonpacket_.commandRaw.data[9 - 4]);
+                target->set_custom_sensor(nonpacket_.src, 0x400B, (float)(nonpacket_.commandRaw.data[11 - 4] & 0x07));
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd1C)
+            {
+                const NonNasaCommandRaw &raw = nonpacket_.commandRaw;
+                const uint8_t page = raw.data[0];
+                if (page == 2)
+                {
+                    // Filter run time: counts 0.1 h while the unit runs, back to 0 with the filter
+                    // reset. At 10000 (1000 h) it stops and the unit shows the filter sign.
+                    target->set_custom_sensor(nonpacket_.src, 0x1C29, (float)raw_word(raw, 9) / 10);
+                }
+                else if (page == 7)
+                {
+                    // The error codes the unit remembers; 0 for an empty place
+                    target->set_custom_sensor(nonpacket_.src, 0x1C75, error_history_code(raw_word(raw, 5)));
+                    target->set_custom_sensor(nonpacket_.src, 0x1C77, error_history_code(raw_word(raw, 7)));
+                    target->set_custom_sensor(nonpacket_.src, 0x1C79, error_history_code(raw_word(raw, 9)));
+                }
+                else if (page == 8)
+                {
+                    target->set_custom_sensor(nonpacket_.src, 0x1C85, error_history_code(raw_word(raw, 5)));
+                    target->set_custom_sensor(nonpacket_.src, 0x1C8A, error_history_code(raw_word(raw, 10)));
+                }
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd16)
+            {
+                // Gas pipe temperatures at the ports of a multi split, port D first
+                const NonNasaCommandRaw &raw = nonpacket_.commandRaw;
+                for (uint8_t byte = 4; byte <= 10; byte += 2)
+                    publish_port_temperature(target, nonpacket_.src, 0x1600 | byte, raw_word(raw, byte));
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd17)
+            {
+                // Liquid pipe temperatures of ports D, C and B (bytes 6, 8 and 10)
+                const NonNasaCommandRaw &raw = nonpacket_.commandRaw;
+                for (uint8_t byte = 6; byte <= 10; byte += 2)
+                    publish_port_temperature(target, nonpacket_.src, 0x1700 | byte, raw_word(raw, byte));
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::Cmd18)
+            {
+                // Liquid pipe temperature of port A
+                publish_port_temperature(target, nonpacket_.src, 0x1804, raw_word(nonpacket_.commandRaw, 4));
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::CmdF1)
+            {
+                // Expansion valves of ports A to D in steps; a single split uses the first only
+                target->set_custom_sensor(nonpacket_.src, 0xF104, (float)nonpacket_.commandF1.outdoor_unit_EEV_A);
+                target->set_custom_sensor(nonpacket_.src, 0xF106, (float)nonpacket_.commandF1.outdoor_unit_EEV_B);
+                target->set_custom_sensor(nonpacket_.src, 0xF108, (float)nonpacket_.commandF1.outdoor_unit_EEV_C);
+                target->set_custom_sensor(nonpacket_.src, 0xF10A, (float)nonpacket_.commandF1.outdoor_unit_EEV_D);
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::CmdF4)
+            {
+                // DC link voltage of the inverter in 2 V steps, for units whose CmdF3 has none
+                auto wanted = voltage_from_cmdf4_.find(nonpacket_.src);
+                const uint8_t raw_voltage = nonpacket_.commandRaw.data[6 - 4];
+                if (wanted != voltage_from_cmdf4_.end() && wanted->second && raw_voltage > 0)
+                    target->set_outdoor_voltage(nonpacket_.src, (float)raw_voltage * 2);
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdC0)
             {
@@ -1358,6 +1461,9 @@ namespace esphome
                     if (nonpacket_.commandF3.inverter_voltage_v > 0)
                         target->set_outdoor_voltage(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v);
                 }
+                voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v == 0;
+                // Capacity that all indoor units together ask for, in the unit of Cmd40 byte 9
+                target->set_custom_sensor(nonpacket_.src, 0xF305, nonpacket_.commandF3.inverter_total_capacity_requirement_kw * 10.0f);
                 if (active)
                     publish_power_and_energy(target, nonpacket_.src, nonpacket_.commandF3.inverter_power_w, now);
             }

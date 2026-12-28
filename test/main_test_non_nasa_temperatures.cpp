@@ -25,6 +25,84 @@ static bool near(float a, float b)
     return fabs(a - b) < 0.01f;
 }
 
+// Readings published as custom sensors under (command << 8) | byte. Logged frames of the same
+// multi split (board cc, indoor units 00 and 03) and of an AR12RXWXCWKNEU single split.
+static float custom(DebugTarget &target, const string &key)
+{
+    assert(target.last_custom_sensor_values.count(key) == 1);
+    return target.last_custom_sensor_values[key];
+}
+
+static void test_more_readings()
+{
+    DebugTarget target;
+
+    // Cmd24: 45 % relative humidity, under the number of the NASA humidity (0x4038 = 16440)
+    feed(target, "3200c82400000000002d0000c134");
+    assert(custom(target, "00/16440") == 45.0f);
+
+    // Cmd40: capacity 27, level 5 (0x4009 = 16393, 0x400B = 16395)
+    feed(target, "3200c84020000000601b00459634");
+    assert(custom(target, "00/16393") == 27.0f);
+    assert(custom(target, "00/16395") == 5.0f);
+
+    // Cmd23: fan at 850 rpm (0x2307 = 8967)
+    feed(target, "3201c8231000005500000003ac34");
+    assert(custom(target, "01/8967") == 850.0f);
+
+    // Cmd1C page 2: filter run time. 0x2710 = 10000 counts = 1000 h (0x1C29 = 7209)
+    feed(target, "3200c81c026e5af9002710002c34");
+    assert(near(custom(target, "00/7209"), 1000.0f));
+    feed(target, "3201c81c026e5c5b000032008c34");
+    assert(near(custom(target, "01/7209"), 5.0f));
+
+    // Cmd1C pages 7 and 8: error history E161, E161, E559, E161, E161
+    feed(target, "3200c81c07016101610559008f34");
+    feed(target, "3200c81c0801610000000161dc34");
+    assert(custom(target, "00/7285") == 161.0f); // 0x1C75
+    assert(custom(target, "00/7287") == 161.0f); // 0x1C77
+    assert(custom(target, "00/7289") == 559.0f); // 0x1C79
+    assert(custom(target, "00/7301") == 161.0f); // 0x1C85
+    assert(custom(target, "00/7306") == 161.0f); // 0x1C8A
+
+    // Board cc: gas pipes of ports D to A (0x1604 ... 0x160A), liquid pipes (0x1706 ... 0x170A, 0x1804)
+    feed(target, "32ccc8160088008900a00054e734");
+    assert(near(custom(target, "cc/5636"), 13.6f));
+    assert(near(custom(target, "cc/5638"), 13.7f));
+    assert(near(custom(target, "cc/5640"), 16.0f));
+    assert(near(custom(target, "cc/5642"), 8.4f));
+    feed(target, "32ccc817fe0c009e009e00a44534");
+    assert(target.last_custom_sensor_values.count("cc/5892") == 0); // 0x1704: no sensor (fe0c)
+    assert(near(custom(target, "cc/5894"), 15.8f));
+    assert(near(custom(target, "cc/5896"), 15.8f));
+    assert(near(custom(target, "cc/5898"), 16.4f));
+    feed(target, "32ccc8180096fe0c000000007834");
+    assert(near(custom(target, "cc/6148"), 15.0f));
+
+    // CmdF3 of the multi split: total capacity request 0 (0xF305 = 62213) and its own DC link voltage
+    feed(target, "32c801f35a000281169f27004d34");
+    assert(custom(target, "c8/62213") == 0.0f);
+    assert(target.last_set_outdoor_voltage_value == 318.0f);
+    // ... so a CmdF4 does not replace it
+    feed(target, "32c800f43d00a20000000000a334");
+    assert(target.last_set_outdoor_voltage_value == 318.0f);
+}
+
+// A single split leaves the voltage of CmdF3 at 0 and sends the DC link in CmdF4
+static void test_voltage_from_cmdf4()
+{
+    DebugTarget target;
+    target.last_set_outdoor_voltage_address = "";
+    feed(target, "32c800f43d00a20000000000a334");
+    assert(target.last_set_outdoor_voltage_address == ""); // not before a CmdF3 without voltage
+    feed(target, "32c800f34e1e0230160000004f34");
+    assert(target.last_set_outdoor_voltage_address == "");
+    assert(custom(target, "c8/62213") == 30.0f);
+    feed(target, "32c800f43d00a20000000000a334");
+    assert(target.last_set_outdoor_voltage_address == "c8");
+    assert(target.last_set_outdoor_voltage_value == 324.0f);
+}
+
 int main(int argc, char *argv[])
 {
     DebugTarget target;
@@ -128,6 +206,9 @@ int main(int argc, char *argv[])
     assert(near(target.last_set_indoor_eva_in_temperature_value, 27));
     assert(near(target.last_set_indoor_eva_out_temperature_value, 26));
     assert(target.last_set_room_temperature_address == "");
+
+    test_more_readings();
+    test_voltage_from_cmdf4();
 
     cout << "all Non-NASA temperature tests passed" << endl;
 }

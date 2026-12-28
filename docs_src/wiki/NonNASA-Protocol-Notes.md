@@ -99,3 +99,26 @@ Not found on the bus:
 
 Pressing any button on the infrared remote makes the unit take over the remote's whole state (set
 temperature, fan, mode), so a remote can undo changes made over the bus.
+
+## Readings available as custom sensors
+
+`samsung_ac` publishes these readings as custom sensors (`custom_sensor:` with `message:`), under
+the number `(command << 8) | byte`; the pages of `1c` use `0x1C00 | page << 4 | byte`. All are
+*inferred* from the logs described above and from an AR12RXWXCWKNEU single split.
+
+| Device | `message` | Reading |
+|--------|-----------|---------|
+| indoor | `0x4038` | Relative humidity at the unit's sensor in % (`24` byte 9). The number of the NASA humidity, so `room_humidity:` works too. |
+| indoor | `0x2307` | Fan speed of the indoor unit in rpm (`23` byte 7). |
+| indoor | `0x4009` | Capacity of the unit in its present mode (`40` byte 9): 27 while heating and 21 while cooling on an AR09, 30 while heating on an AR12. |
+| indoor | `0x400B` | Level of the capacity request (`40` byte 11, low bits): 0 nothing; heating 7 below the target, 5 and 4 close above it; cooling 3. The outdoor unit counts 7 and 3 as the whole capacity, 5 as 11/16 and 4 as 9/16 of it. |
+| indoor | `0x1C29` | Filter run time in hours (`1c` page 2 bytes 9-10, 0.1 h per count). Stops at 1000 h, where the unit shows the filter sign; the filter reset sets it to 0. One page comes every two minutes. |
+| indoor | `0x1C75`, `0x1C77`, `0x1C79`, `0x1C85`, `0x1C8A` | The five error codes the unit remembers (`1c` pages 7 and 8), as numbers: 554 for E554, 0 for an empty place. |
+| outdoor `c8` | `0xF104`, `0xF106`, `0xF108`, `0xF10A` | Expansion valves A to D in steps (`f1`). |
+| outdoor `c8` | `0xF305` | Capacity that all indoor units together ask for, in the unit of `0x4009` (`f3` byte 5). |
+| board `cc` | `0x160A`, `0x1608`, `0x1606`, `0x1604` | Gas pipe temperature at port A, B, C, D in °C (`16`). |
+| board `cc` | `0x1804`, `0x170A`, `0x1708`, `0x1706` | Liquid pipe temperature at port A, B, C, D in °C (`18`, `17`). A place without a sensor is not published. |
+
+The voltage sensor of the outdoor unit (`outdoor_voltage`) shows the DC link of the inverter. A
+single split that leaves it 0 in `f3` sends it in `f4` byte 6 (2 V per count), which is used then.
+Board `cc` exists on multi splits only; add it as a device with `address: "cc"` to read its sensors.
