@@ -20,6 +20,13 @@ This page contains helpful troubleshooting tips for resolving common issues that
 - **Disable Serial Logging**  
   For some boards, like NodeMCU, serial logging may interfere with RS485 communication. You can disable serial logging by adding `baud_rate: 0` to the logger section of your YAML file.
 
+### Occasional Sending Packet Retries
+
+If you use `flow_control_pin` and logs show occasional retries sending packets,
+try adding `flow_control_tx_delay_ms: 2` under `samsung_ac`. This waits 2 ms after
+enabling the transmit pin before sending. The default is 0 (no delay); the option
+has no effect without a flow-control pin. It does not change the delay after sending.
+
 ### Debugging Data Reception
 
 - **Dump Incoming Data**  

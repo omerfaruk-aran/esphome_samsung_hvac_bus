@@ -78,6 +78,10 @@ samsung_ac:
   # see https://microcontrollerslab.com/rs485-serial-communication-esp32-esp8266-tutorial/ for wiring
   #flow_control_pin: GPIO4
 
+  # Delay after enabling the flow control pin before sending data, in milliseconds (default: 0, no delay).
+  # Try 2 if logs show occasional retries when sending commands.
+  #flow_control_tx_delay_ms: 2
+
   # Capabilities: Define which features your AC system supports.
   # - fan_modes is enabled by default (fan speed controls will be shown in HA)
   # - vertical_swing and horizontal_swing are disabled by default
