@@ -190,6 +190,7 @@ namespace esphome
             int last_steps = -1;              // the counter as last seen, -1 = not seen
             uint32_t last_seen_ms = 0;
             bool following = false;           // the published energy follows the counter
+            bool hinted = false;              // the log has said that this unit has a counter
         };
         const double ENERGY_COUNTER_STEP_KWH = 0.1;
         // CmdC5 comes every 12 s; more than this between two of them is not a count of energy
@@ -232,10 +233,26 @@ namespace esphome
         // Takes a reading of the unit's own energy counter (CmdC5)
         static void update_energy_counter(MessageTarget *target, const std::string &address, int steps, uint32_t now)
         {
-            if (!non_nasa_energy_counter)
-                return;
             EnergyCounter &counter = energy_counters_[address];
-            const int risen = counter.last_steps < 0 ? 0 : steps - counter.last_steps;
+            if (!non_nasa_energy_counter)
+            {
+                // The option is off: only tell the user, once, that this unit seems to have a counter
+                const bool stepped = counter.last_steps >= 0 && steps > counter.last_steps &&
+                                     steps - counter.last_steps <= ENERGY_COUNTER_MAX_STEPS;
+                counter.last_steps = steps;
+                if (stepped && !counter.hinted)
+                {
+                    counter.hinted = true;
+                    LOGI("Unit %s seems to count its own energy (CmdC5 went up to %.1f kWh). "
+                         "non_nasa_energy_counter: true lets the energy sensor follow that counter.",
+                         address.c_str(), steps * ENERGY_COUNTER_STEP_KWH);
+                }
+                return;
+            }
+            int risen = counter.last_steps < 0 ? 0 : steps - counter.last_steps;
+            // One byte: after 255 (25.5 kWh since the unit was switched on) the counter goes on from 0
+            if (risen < 0 && risen + 256 <= ENERGY_COUNTER_MAX_STEPS)
+                risen += 256;
             counter.last_steps = steps;
             counter.last_seen_ms = now;
             if (risen > ENERGY_COUNTER_MAX_STEPS)

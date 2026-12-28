@@ -507,7 +507,7 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_NON_NASA_MAINS_VOLTAGE, default=230.0): cv.float_range(
                 min=80.0, max=280.0
             ),
-            cv.Optional(CONF_NON_NASA_ENERGY_COUNTER, default=True): cv.boolean,
+            cv.Optional(CONF_NON_NASA_ENERGY_COUNTER, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_TX_DELAY_MS, default=0): cv.int_range(
                 min=0, max=1000
             ),

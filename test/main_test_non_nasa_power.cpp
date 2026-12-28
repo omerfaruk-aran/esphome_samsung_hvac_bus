@@ -302,6 +302,49 @@ static void test_energy_counter()
     // CmdC5 stops for longer than the timeout: the integrated power counts alone again
     minutes_of_f3(target, 0xd1, 10);
     assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 13 * per_minute + 200.0f));
+
+    // CmdC5 comes back: the first step seen only marks the start, nothing is counted twice
+    minutes_of_f3(target, 0xd1, 1, 3);
+    assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 14 * per_minute + 200.0f));
+    test_process_data(c5(0xd1, 4), target);
+    assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 14 * per_minute + 200.0f));
+    // ... and from there the counter leads again: a step after one minute is a whole 100 Wh
+    minutes_of_f3(target, 0xd1, 1, 4);
+    test_process_data(c5(0xd1, 5), target);
+    assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 14 * per_minute + 300.0f));
+}
+
+// The counter is one byte: after 255 it goes on from 0, which is a step like any other. A fall
+// from any other value is the unit being switched off and counts nothing.
+static void test_energy_counter_rollover()
+{
+    cout << "test_energy_counter_rollover" << endl;
+    DebugTarget target;
+    reset(7000000);
+    non_nasa_energy_counter = true;
+    const float per_minute = 6.7f * 230.0f / 60.0f;
+
+    test_process_data(f3(0xd4), target);
+    test_process_data(c5(0xd4, 253), target);
+    test_process_data(c5(0xd4, 254), target); // first step seen
+    minutes_of_f3(target, 0xd4, 1, 254);
+    test_process_data(c5(0xd4, 255), target);
+    assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 100.0f));
+    minutes_of_f3(target, 0xd4, 1, 255);
+    assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 100.0f + per_minute));
+    test_process_data(c5(0xd4, 0), target);
+    assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 200.0f));
+    minutes_of_f3(target, 0xd4, 1, 0);
+    test_process_data(c5(0xd4, 1), target);
+    assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 300.0f));
+
+    // An ESP restart is a fresh start: energy from 0, and the counter standing at 45 adds nothing
+    test_process_data(f3(0xd5), target);
+    test_process_data(c5(0xd5, 45), target);
+    assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 0.0f));
+    minutes_of_f3(target, 0xd5, 1, 45);
+    assert(near_wh(target.last_set_outdoor_cumulative_energy_value, per_minute));
+    non_nasa_energy_counter = false;
 }
 
 // A unit whose CmdC5 stays zero (multi split) and a unit with the option off keep the integrated power
@@ -327,7 +370,6 @@ static void test_energy_counter_not_used()
     minutes_of_f3(target, 0xd3, 10);
     test_process_data(c5(0xd3, 3), target);
     assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 10 * per_minute));
-    non_nasa_energy_counter = true;
 }
 
 int main()
@@ -340,6 +382,7 @@ int main()
     test_f3_low_load();
     test_forced_f3();
     test_energy_counter();
+    test_energy_counter_rollover();
     test_energy_counter_not_used();
     cout << "all Non-NASA power tests passed" << endl;
 }

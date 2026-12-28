@@ -71,9 +71,11 @@ samsung_ac:
   # (Non-NASA only) Mains voltage in V for the CmdF3 power estimate. Default 230.
   #non_nasa_mains_voltage: 230
   # (Non-NASA only) Some single splits count their own energy in steps of 0.1 kWh (CmdC5, the figure
-  # of the remote's Usage option). Where a unit does, the energy sensor follows that counter and
-  # the power only fills in between its steps. Set to false to keep the integrated power alone.
-  #non_nasa_energy_counter: true
+  # of the remote's Usage option). With this set to true the energy sensor of such a unit follows
+  # that counter and the power only fills in between its steps. Off by default: seen on two models
+  # so far. A unit that sends no counter is not affected by it. While it is off, the log says
+  # once when a unit's counter is seen to rise.
+  #non_nasa_energy_counter: false
 
   # (Non-NASA only) Optional TX delay before sending frames (in milliseconds).
   # Use this if you see unstable communication (missed responses / collisions) on the bus.
