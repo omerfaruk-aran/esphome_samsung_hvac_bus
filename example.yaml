@@ -221,7 +221,7 @@ samsung_ac:
       indoor_eva_out_temperature:
         name: "Kitchen EVA Out temperature"
 
-      # Only supported on NASA devices
+      # NASA: 0x4038. Non-NASA: the humidity the indoor unit reports in Cmd24.
       room_humidity:
         name: "Kitchen humidity"
       
@@ -257,6 +257,13 @@ samsung_ac:
           type: binary
           device_class: heat
           entity_category: diagnostic
+
+        # Non-NASA units publish more readings this way, for example the filter run time in
+        # hours. The wiki page "NonNASA Protocol Notes" lists the numbers.
+        # - name: "Kitchen filter run time"
+        #   message: 0x1C29
+        #   unit_of_measurement: h
+        #   accuracy_decimals: 1
       
     - address: "10.00.00" # Outdoor device address as the following components are dependent on an outdoor unit.
       # This sensor captures and monitors specific error codes returned by the HVAC system.

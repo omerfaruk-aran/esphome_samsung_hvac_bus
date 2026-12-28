@@ -4,6 +4,7 @@
 #include <cassert>
 #include <optional>
 #include <set>
+#include <map>
 #include "esphome/core/optional.h"
 
 #include "../components/samsung_ac/util.h"
@@ -212,9 +213,11 @@ public:
     }
 
     std::set<uint16_t> last_custom_sensors;
+    std::map<std::string, float> last_custom_sensor_values; // by "address/message number"
     void set_custom_sensor(const std::string address, uint16_t message_number, float value) override
         {
             last_custom_sensors.insert(message_number);
+            last_custom_sensor_values[address + "/" + std::to_string(message_number)] = value;
         }
 
     // Cmd8D: Power/Energy methods

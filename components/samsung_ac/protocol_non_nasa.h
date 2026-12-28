@@ -84,6 +84,7 @@ namespace esphome
 
         struct NonNasaCommand23 // from indoor unit
         {
+            uint16_t fan_rpm = 0;  // fan speed of the indoor unit
             bool windfree = false; // WindFree is active
             bool quiet = false;    // Quiet (the Comfort option of the remote sets it too)
             bool fast = false;     // Fast
@@ -190,9 +191,15 @@ namespace esphome
 
         enum class NonNasaCommand : uint8_t
         {
+            Cmd16 = 0x16, // board cc of a multi split: gas pipe temperatures of the ports
+            Cmd17 = 0x17, // board cc: liquid pipe temperatures of ports B to D
+            Cmd18 = 0x18, // board cc: liquid pipe temperature of port A
+            Cmd1C = 0x1c, // indoor unit: paged data (filter run time, error history)
             Cmd20 = 0x20,
             Cmd23 = 0x23,
+            Cmd24 = 0x24, // indoor unit: relative humidity
             Cmd2F = 0x2f,
+            Cmd40 = 0x40, // indoor unit: capacity request
             Cmd54 = 0x54,
             Cmd8D = 0x8d,
             CmdA5 = 0xa5,
@@ -202,6 +209,7 @@ namespace esphome
             CmdF0 = 0xf0,
             CmdF1 = 0xf1,
             CmdF3 = 0xf3,
+            CmdF4 = 0xf4, // outdoor unit of a single split: DC link voltage
             CmdF8 = 0xF8,
         };
 
