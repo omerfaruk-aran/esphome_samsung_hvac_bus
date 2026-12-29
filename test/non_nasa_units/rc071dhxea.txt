@@ -1,0 +1,43 @@
+# Single split with a cassette-type outdoor unit, frames posted by milGus in issue 351.
+outdoor: RC071DHXEA (address c8)
+indoor: not named in the report (address 00)
+source: issue 351, 2026-12-29, milGus
+checked: current and power by the owner (0 A off, 2.8 A / 644 W cooling); the voltage is not confirmed by a measurement
+
+# What marks this dialect: as the AR12 single split (8d carries temperatures, voltage in f4), but
+# the voltage byte of f3 is 1 while the unit runs, and 2f carries the same pipe temperature twice.
+
+# Unit off
+# status variant of 8d: temperatures, no power. Nothing may be published from it
+32c8008d02000000000000004734
+    c8 outdoor_power none
+    c8 outdoor_current none
+# compressor current, DC link voltage, capacity asked for
+32c800f352000023000000004a34
+    c8 outdoor_current = 0
+    c8 outdoor_power = 0
+    c8 outdoor_voltage none
+# DC link voltage where f3 has none. 76 V with the unit off: published as the unit reports it
+32c800f437002600017900005534
+    c8 outdoor_voltage = 76
+# room and pipe temperatures in 0.1 degrees
+3200c82f00d200d200c000c0e734
+    00 room_temperature = 21
+    00 eva_in_temperature = 19.2
+    00 eva_out_temperature = 19.2
+
+# Unit cooling
+32c8008d82000000df00ca00d234
+    c8 outdoor_power none
+    c8 outdoor_current none
+# 2.8 A; the voltage byte holds 1, which is no voltage
+32c800f3523d012f1c0100006734
+    c8 outdoor_current = 28
+    c8 outdoor_power = 644
+    c8 outdoor_voltage none
+32c800f43700a600016d0000c134
+    c8 outdoor_voltage = 332
+3200c82f00d200e000c800c8d534
+    00 room_temperature = 22.4
+    00 eva_in_temperature = 20
+    00 eva_out_temperature = 20

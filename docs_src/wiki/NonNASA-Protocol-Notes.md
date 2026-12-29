@@ -91,6 +91,25 @@ All *inferred*:
 | `11`, `1b` | `c8` | Constant. |
 | `15`, `19`, `1b` | `cc` | Constant. `19` = `00 03 00 00 82 10 8a 15`, the identification that `f8` page 5 repeats. |
 
+## Dialects seen so far
+
+The readings do not sit in the same place on every model, and the differences do not follow one
+switch: each message varies on its own. So the component decides per reading, from what a unit
+actually sends, and does not guess a protocol version from the model. What has been seen:
+
+| System | Power | Current | DC link voltage | `8d` | Energy counter `c5` | Other |
+|---|---|---|---|---|---|---|
+| Units the first decoder was written for | `8d` | `8d` | `8d` | power | not known | |
+| Multi split AJ080RCJ4EG, 4 x AR09RXWXCWKNEU | `a5` | `f3` byte 8 | `f3` byte 9 | not sent | stays 0 | board `cc` with port temperatures |
+| Single split AR12RXWXCWKNEU / AR12RXWXCWKX | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is 0) | temperatures | counts | one valve in `f1` |
+| Single split AR09NXWSAURNEU (reported) | estimate from `f3` | `f3` byte 8 | `f3` byte 9 is 0 | temperatures | counts | filter reset confirmed |
+| Single split, outdoor RC071DHXEA (reported) | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is 0 stopped, 1 running) | temperatures | not known | `2f` carries the same pipe temperature twice |
+
+Frames of the systems in this table, with the values they give, are kept in `test/non_nasa_units/`
+and replayed by the tests. Frames of other models are welcome: the README in that folder says how
+to add a file. Software versions are not decoded yet; the option codes and the rated capacity that
+the component logs at start-up (see Identification) are the best label for a system so far.
+
 ## Single split
 
 Seen on the second system (indoor unit at address `00`, outdoor unit `c8`): thirteen minutes of
