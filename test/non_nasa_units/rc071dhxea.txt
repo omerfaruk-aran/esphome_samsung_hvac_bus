@@ -1,43 +1,135 @@
-# Single split with a cassette-type outdoor unit, frames posted by milGus in issue 351.
+# Single split, frames from a log posted by milGus in issue 351: off, cooling, off again.
 outdoor: RC071DHXEA (address c8)
-indoor: not named in the report (address 00)
-source: issue 351, 2026-12-29, milGus
-checked: current and power by the owner (0 A off, 2.8 A / 644 W cooling); the voltage is not confirmed by a measurement
+indoor: product option code 011037-11618C-274750-370010, rated 7.1 kW cooling / 8.0 kW heating (address 00)
+source: issue 351, log of 2026-12-29, milGus
+checked: current and power by the owner (0 A off, 2.8 A / 644 W cooling in an earlier report); the other values are as decoded
 
 # What marks this dialect: as the AR12 single split (8d carries temperatures, voltage in f4), but
-# the voltage byte of f3 is 1 while the unit runs, and 2f carries the same pipe temperature twice.
+# byte 9 of f3 is a flag (0 in standby, 1 while the inverter is powered), the inverter is
+# disconnected in standby so the DC link falls to 12 V, and 2f carries the same pipe temperature twice.
 
-# Unit off
+# Standby, long after the last run: the inverter is off
+# state of the indoor unit
+3200c8204c4d4b000200004beb34
+    00 eva_in_temperature = 20
+    00 eva_out_temperature = 20
+    00 target_temperature = 21
+    00 room_temperature = 22
+    00 power = off
+    00 mode = cool
+    00 fan = auto
+# room and pipe temperatures in 0.1 degrees; this unit sends the same pipe temperature twice
+3200c82f00d200e300cf00cfd634
+    00 room_temperature = 22.7
+    00 eva_in_temperature = 20.7
+    00 eva_out_temperature = 20.7
+# capacity code of the indoor unit and the level it asks for
+3200c84020000000603dcef3c834
+    00 0x4009 = 61
+# indoor fan speed
+3200c8230000000000a900004234
+# humidity message; byte 9 is 0 on this unit (no sensor), so the published 0 % is not a reading
+3200c8240000000000000000ec34
+# rated capacity (logged, not published)
+3200c82802004700500e0e00f534
+# outdoor temperature
+32c800c0080000004900514b5334
+    c8 outdoor_temperature = 18
+# outdoor state and error code
+32c800f000000000000000003834
+    c8 error_code = 0
+# expansion valve
+32c800f101e00000500000008834
+    c8 0xF104 = 480
 # status variant of 8d: temperatures, no power. Nothing may be published from it
 32c8008d02000000000000004734
     c8 outdoor_power none
     c8 outdoor_current none
-# compressor current, DC link voltage, capacity asked for
-32c800f352000023000000004a34
-    c8 outdoor_current = 0
-    c8 outdoor_power = 0
     c8 outdoor_voltage none
-# DC link voltage where f3 has none. 76 V with the unit off: published as the unit reports it
-32c800f437002600017900005534
-    c8 outdoor_voltage = 76
-# room and pipe temperatures in 0.1 degrees
-3200c82f00d200d200c000c0e734
-    00 room_temperature = 21
-    00 eva_in_temperature = 19.2
-    00 eva_out_temperature = 19.2
+# compressor current; byte 9 is a flag here, not a voltage
+32c800f35200001d000000007434
+    c8 outdoor_voltage none
+    c8 outdoor_current = 0
+    c8 0xF305 = 0
+    c8 outdoor_power = 0
+# DC link voltage
+32c800f437000600016900006534
+    c8 outdoor_voltage = 12
+# energy counter of the unit, byte 6 in 0.1 kWh
+32c800c500000000000000000d34
 
-# Unit cooling
-32c8008d82000000df00ca00d234
+# Cooling, compressor running at 2.5 A
+# state of the indoor unit
+3200c8204c504bf8820c004b8234
+    00 target_temperature = 21
+    00 power = on
+    00 mode = cool
+    00 fan = auto
+# room and pipe temperatures in 0.1 degrees; this unit sends the same pipe temperature twice
+3200c82f00d200fd00ce00cec834
+    00 room_temperature = 25.3
+    00 eva_in_temperature = 20.6
+    00 eva_out_temperature = 20.6
+# indoor fan speed
+3200c8230000002800a900006a34
+# outdoor temperature
+32c800c0890004004900574ed534
+    c8 outdoor_temperature = 18
+# outdoor state and error code
+32c800f0001e1e1e230000000534
+    c8 error_code = 0
+# expansion valve
+32c800f100bf1e0050000000c834
+    c8 0xF104 = 191
+# status variant of 8d: temperatures, no power. Nothing may be published from it
+32c8008d82000000fd00ce00f434
     c8 outdoor_power none
     c8 outdoor_current none
-# 2.8 A; the voltage byte holds 1, which is no voltage
-32c800f3523d012f1c0100006734
-    c8 outdoor_current = 28
-    c8 outdoor_power = 644
     c8 outdoor_voltage none
-32c800f43700a600016d0000c134
+# compressor current; byte 9 is a flag here, not a voltage
+32c800f3523d2128190100004534
+    c8 outdoor_voltage none
+    c8 outdoor_current = 25
+    c8 0xF305 = 61
+    c8 outdoor_power = 494.5
+# DC link voltage
+32c800f43700a10001720000d934
+    c8 outdoor_voltage = 322
+
+# One minute after the stop: the DC link is still up and the f3 flag still 1
+# state of the indoor unit
+3200c8204c4f450002000045e934
+    00 target_temperature = 21
+    00 power = off
+    00 mode = cool
+    00 fan = auto
+# room and pipe temperatures in 0.1 degrees; this unit sends the same pipe temperature twice
+3200c82f00d200f000960096c534
+    00 room_temperature = 24
+    00 eva_in_temperature = 15
+    00 eva_out_temperature = 15
+# indoor fan speed
+3200c8230000000000a900004234
+# outdoor temperature
+32c800c0080000004900584b5a34
+    c8 outdoor_temperature = 18
+# outdoor state and error code
+32c800f000000000100000002834
+    c8 error_code = 0
+# expansion valve
+32c800f101e00000500000008834
+    c8 0xF104 = 480
+# status variant of 8d: temperatures, no power. Nothing may be published from it
+32c8008d02000000000000004734
+    c8 outdoor_power none
+    c8 outdoor_current none
+    c8 outdoor_voltage none
+# compressor current; byte 9 is a flag here, not a voltage
+32c800f35200001c000100007434
+    c8 outdoor_voltage none
+    c8 outdoor_current = 0
+    c8 0xF305 = 0
+    c8 outdoor_power = 0
+# DC link voltage
+32c800f43700a60001750000d934
     c8 outdoor_voltage = 332
-3200c82f00d200e000c800c8d534
-    00 room_temperature = 22.4
-    00 eva_in_temperature = 20
-    00 eva_out_temperature = 20
