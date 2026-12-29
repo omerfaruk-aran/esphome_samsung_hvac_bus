@@ -135,6 +135,10 @@ namespace esphome
         // Outdoor units whose CmdF3 leaves the DC link voltage 0 (single splits seen so far). They
         // send it in CmdF4 instead, which is used for the voltage sensor only for these units.
         std::map<std::string, bool> voltage_from_cmdf4_;
+        // A DC link under mains voltage is 300 V or more. Some single splits put a small number in
+        // the voltage byte of CmdF3 that is no voltage (0 while stopped and 1 while running on an
+        // RC071DHXEA); anything below this is taken as "not reported".
+        const float CMDF3_MIN_VOLTAGE_V = 100.0f;
 
         // Readings below are inferred from logs of an AJ080RCJ4EG multi split with four
         // AR09RXWXCWKNEU indoor units and of an AR12RXWXCWKNEU single split. They are published as
@@ -1563,11 +1567,12 @@ namespace esphome
                 {
                     // The current sensor's default filter (multiply: 0.1) expects the raw value
                     target->set_outdoor_current(nonpacket_.src, nonpacket_.commandF3.inverter_current_a * 10.0f);
-                    // DC link voltage of the inverter; units that leave it 0 do not report it
-                    if (nonpacket_.commandF3.inverter_voltage_v > 0)
+                    // DC link voltage of the inverter; units that leave it at 0 (or at a small
+                    // number that is no voltage) do not report it here
+                    if (nonpacket_.commandF3.inverter_voltage_v >= CMDF3_MIN_VOLTAGE_V)
                         target->set_outdoor_voltage(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v);
                 }
-                voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v == 0;
+                voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v < CMDF3_MIN_VOLTAGE_V;
                 // Capacity that all indoor units together ask for, in the unit of Cmd40 byte 9
                 target->set_custom_sensor(nonpacket_.src, 0xF305, nonpacket_.commandF3.inverter_total_capacity_requirement_kw * 10.0f);
                 if (active)

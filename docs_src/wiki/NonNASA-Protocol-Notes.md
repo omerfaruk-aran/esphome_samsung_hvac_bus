@@ -262,5 +262,5 @@ the number `(command << 8) | byte`; the pages of `1c` use `0x1C00 | page << 4 | 
 | board `cc` | `0x1804`, `0x170A`, `0x1708`, `0x1706` | Liquid pipe temperature at port A, B, C, D in °C (`18`, `17`). A place without a sensor is not published. |
 
 The voltage sensor of the outdoor unit (`outdoor_voltage`) shows the DC link of the inverter. A
-single split that leaves it 0 in `f3` sends it in `f4` byte 6 (2 V per count), which is used as a fallback. An accepted power-carrying `8d` immediately takes precedence again.
+single split that leaves it 0 in `f3` sends it in `f4` byte 6 (2 V per count), which is used as a fallback. An accepted power-carrying `8d` immediately takes precedence again. A value below 100 V in `f3` is not taken for a voltage either: one single split (outdoor RC071DHXEA) sends 1 there while it runs and 0 while stopped.
 Board `cc` exists on multi splits only; add it as a device with `address: "cc"` to read its sensors.
