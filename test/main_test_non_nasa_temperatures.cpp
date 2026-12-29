@@ -127,6 +127,21 @@ static void test_cmdf3_voltage_byte_is_no_voltage()
     assert(target.last_set_outdoor_voltage_value == 332.0f);
     feed(target, "32c800f3523d012f1c0100006734");
     assert(target.last_set_outdoor_voltage_value == 332.0f); // not replaced by 2 V
+
+    // Later log of the same unit across a start and a stop. Standby: the byte is 0 and the
+    // inverter is off, CmdF4 reads 12 V. Running at 2.5 A: 322 V. After the stop the byte stays 1
+    // and CmdF4 shows the DC link still up.
+    feed(target, "32c800f35200001d000000007434");
+    feed(target, "32c800f437000600016900006534");
+    assert(target.last_set_outdoor_voltage_value == 12.0f);
+    feed(target, "32c800f3523d2128190100004534");
+    assert(target.last_set_outdoor_voltage_value == 12.0f);
+    feed(target, "32c800f43700a10001720000d934");
+    assert(target.last_set_outdoor_voltage_value == 322.0f);
+    feed(target, "32c800f35200001c000100007434");
+    assert(target.last_set_outdoor_voltage_value == 322.0f);
+    feed(target, "32c800f43700a400017e0000d034");
+    assert(target.last_set_outdoor_voltage_value == 328.0f);
     esphome::test_millis_value = before + 600000;
 }
 

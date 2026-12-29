@@ -136,8 +136,9 @@ namespace esphome
         // send it in CmdF4 instead, which is used for the voltage sensor only for these units.
         std::map<std::string, bool> voltage_from_cmdf4_;
         // A DC link under mains voltage is 300 V or more. Some single splits put a small number in
-        // the voltage byte of CmdF3 that is no voltage (0 while stopped and 1 while running on an
-        // RC071DHXEA); anything below this is taken as "not reported".
+        // the voltage byte of CmdF3 that is no voltage: on an RC071DHXEA it is 0 in standby and 1
+        // from the start of the compressor until the inverter is switched off again, a flag and
+        // not a reading. Anything below this is taken as "not reported".
         const float CMDF3_MIN_VOLTAGE_V = 100.0f;
 
         // Readings below are inferred from logs of an AJ080RCJ4EG multi split with four
