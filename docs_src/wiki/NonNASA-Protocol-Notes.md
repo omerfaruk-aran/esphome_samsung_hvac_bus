@@ -102,7 +102,7 @@ actually sends, and does not guess a protocol version from the model. What has b
 | Units the first decoder was written for | `8d` | `8d` | `8d` | power | not known | |
 | Multi split AJ080RCJ4EG, 4 x AR09RXWXCWKNEU | `a5` | `f3` byte 8 | `f3` byte 9 | not sent | stays 0 | board `cc` with port temperatures |
 | Single split AR12RXWXCWKNEU / AR12RXWXCWKX | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is 0) | temperatures | counts | one valve in `f1` |
-| Single split AR09NXWSAURNEU (reported) | estimate from `f3` | `f3` byte 8 | `f3` byte 9 is 0 | temperatures | counts | filter reset confirmed |
+| Single split AR09NXWSAURNEU (reported) | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is 0) | temperatures | counts | no humidity in `24`; filter reset confirmed |
 | Single split, outdoor RC071DHXEA, indoor 7.1 kW (reported) | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is a flag: 0 in standby, 1 while the inverter is powered) | temperatures | 0 in a short run | `2f` carries the same pipe temperature twice; no humidity in `24`; inverter disconnected in standby |
 
 Frames of the systems in this table, with the values they give, are kept in `test/non_nasa_units/`
