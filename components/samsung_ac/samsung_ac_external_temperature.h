@@ -20,6 +20,14 @@ namespace samsung_ac
         void set_logging(bool debug, bool raw);
         void set_release_on_stop(bool enabled) { model_->options.release_on_stop = enabled; }
         void set_release_retry(bool enabled) { model_->options.release_retry = enabled; }
+        void set_verify_reported_4203(bool enabled, bool acknowledged)
+        {
+            model_->options.verify_reported_4203 = enabled;
+            model_->options.acknowledge_unverified_control = acknowledged;
+        }
+        void set_external_reported_sensor(sensor::Sensor *value) { external_reported_diagnostic_ = value; }
+        void set_thermo_demand_sensor(sensor::Sensor *value) { thermo_demand_ = value; }
+        void set_external_match_sensor(binary_sensor::BinarySensor *value) { external_match_ = value; }
         void set_input_sensor(sensor::Sensor *value) { input_diagnostic_ = value; }
         void set_sent_sensor(sensor::Sensor *value) { sent_diagnostic_ = value; }
         void set_reported_sensor(sensor::Sensor *value) { reported_diagnostic_ = value; }
@@ -37,6 +45,9 @@ namespace samsung_ac
         sensor::Sensor *input_diagnostic_{nullptr};
         sensor::Sensor *sent_diagnostic_{nullptr};
         sensor::Sensor *reported_diagnostic_{nullptr};
+        sensor::Sensor *external_reported_diagnostic_{nullptr};
+        sensor::Sensor *thermo_demand_{nullptr};
+        binary_sensor::BinarySensor *external_match_{nullptr};
         sensor::Sensor *failures_{nullptr};
         binary_sensor::BinarySensor *fresh_{nullptr};
         binary_sensor::BinarySensor *match_{nullptr};

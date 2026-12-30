@@ -8,7 +8,7 @@ namespace esphome
 {
 namespace samsung_ac
 {
-    enum class ExternalTemperaturePhase { Disabled, AwaitSample, Ready, Queued, AwaitEcho, AwaitReport, Following, Fault };
+    enum class ExternalTemperaturePhase { Disabled, AwaitSample, Ready, Queued, AwaitEcho, AwaitReport, Following, FollowingExternal, Fault };
 
     struct ExternalTemperatureOptions
     {
@@ -24,6 +24,8 @@ namespace samsung_ac
         // Experimental, explicitly opted in for a supervised model-specific pilot only.
         bool release_on_stop = false;
         bool release_retry = false;
+        bool verify_reported_4203 = false;
+        bool acknowledge_unverified_control = false;
         bool debug = false;
         bool debug_raw = false;
     };
@@ -36,10 +38,13 @@ namespace samsung_ac
         bool enabled = false;
         bool fresh = false;
         bool reported_match = false;
+        bool external_reported_match = false;
         float input = NAN;
         float last_accepted = NAN;
         float transmitted = NAN;
         float reported = NAN;
+        float external_reported = NAN;
+        float thermo_demand = NAN;
         uint32_t received_at = 0;
         uint32_t sent_at = 0;
         uint32_t verified_at = 0;
@@ -81,6 +86,7 @@ namespace samsung_ac
         bool have_sample_ = false;
         bool echo_seen_ = false;
         bool post_tx_report_ = false;
+        bool post_echo_external_report_ = false;
         uint32_t observe_started_ = 0;
         uint32_t sample_revision_ = 0;
         uint32_t arm_revision_ = 0;

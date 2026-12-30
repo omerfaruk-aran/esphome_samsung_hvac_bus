@@ -1,6 +1,8 @@
 #include "test_stuff.h"
 #include "../components/samsung_ac/external_room_temperature.h"
 #include <limits>
+#include <fstream>
+#include <sstream>
 #include "esphome/core/log.h"
 
 class ExternalTarget : public DebugTarget
@@ -54,13 +56,15 @@ struct Fixture
     ExternalTarget target;
     ExternalRoomTemperature model;
     explicit Fixture(uint32_t start = 0, Mode mode = Mode::Cool, bool release = false,
-                     bool retry = false, const string &address = "20.00.01")
+                     bool retry = false, const string &address = "20.00.01", bool alternative = false)
         : model(&target, address, "50.00.00")
     {
         target.now = start;
         model.options.observe_for = 30000;
         model.options.release_on_stop = release;
         model.options.release_retry = retry;
+        model.options.verify_reported_4203 = alternative;
+        model.options.acknowledge_unverified_control = alternative;
         model.begin();
         model.update();
         target.now += 30000;
@@ -97,12 +101,13 @@ struct Fixture
         return p;
     }
     void echo() { observe(model, response()); }
-    void report(int tenths = 200) { observe(model, message("20.00.01", MessageNumber::VAR_in_temp_room_f, tenths)); }
+    void report(int tenths = 200) { observe(model, message(model.address(), MessageNumber::VAR_in_temp_room_f, tenths)); }
+    void external_report(int tenths = 200) { observe(model, message(model.address(), MessageNumber::VAR_in_temp_external_f, tenths)); }
     void reason(const char *expected)
     {
         assert(!model.state().enabled);
         assert(string(model.state().reason) == expected);
-        assert(!model.state().reported_match);
+        assert(!model.state().reported_match && !model.state().external_reported_match);
     }
 };
 
@@ -963,6 +968,209 @@ static void release_retry_ignores_outdoor_burst()
     assert(!f.model.state().enabled && !f.model.state().reported_match);
 }
 
+// CSV snapshots are HA state-change records, not wire captures. Only the
+// temperature/demand values are replayed; response/notification frames and
+// their order are synthetic. No physical control claim can be inferred.
+struct AndreasSnapshot
+{
+    string address;
+    int sent, external, room, thermo;
+};
+
+static AndreasSnapshot andreas_snapshot(const char *file, const char *timestamp)
+{
+    ifstream input(string("test/fixtures/external_temperature/andreas/") + file);
+    assert(input.is_open());
+    string line;
+    while (getline(input, line))
+    {
+        if (line.find(string(timestamp) + ",") != 0) continue;
+        stringstream row(line);
+        vector<string> fields;
+        string field;
+        while (getline(row, field, ',')) fields.push_back(field);
+        assert(fields.size() == 9 && fields[2] == "heat" && fields[3] == "on");
+        return {fields[1], static_cast<int>(lround(stod(fields[5]) * 10)),
+                static_cast<int>(lround(stod(fields[6]) * 10)),
+                static_cast<int>(lround(stod(fields[7]) * 10)), fields[8].find("on") == 0 ? 1 : 0};
+    }
+    assert(false && "CSV timestamp not found");
+    return {};
+}
+
+static void andreas_csv_snapshots()
+{
+    struct Example { const char *file, *timestamp; int sent, reported, room, thermo; };
+    const Example captures[] = {
+        {"off_period_20.00.00.csv", "2026-12-01T03:14:17.441Z", 240, 240, 210, 1},
+        {"off_period_20.00.01.csv", "2026-12-01T03:10:27.030Z", 251, 251, 222, 1},
+        {"recent_20.00.00.csv", "2026-12-27T03:00:03.953Z", 240, 240, 212, 1},
+        {"recent_20.00.01.csv", "2026-12-29T03:27:02.006Z", 260, 260, 180, 1},
+        {"recent_20.00.01.csv", "2026-12-29T03:29:23.818Z", 264, 263, 200, 0},
+        {"recent_20.00.01.csv", "2026-12-29T03:32:05.944Z", 266, 266, 236, 0},
+    };
+    for (const auto &c : captures)
+    {
+        auto s = andreas_snapshot(c.file, c.timestamp);
+        assert(s.sent == c.sent && s.external == c.reported && s.room == c.room && s.thermo == c.thermo);
+        for (bool alt : {true, false})
+        {
+            Fixture f(0, Mode::Heat, false, false, s.address, alt);
+            f.model.options.verification_timeout = 45000;
+            f.model.receive_sample(23.0f);
+            auto write = f.send(s.sent / 10.0f);
+            assert(write.messages[0].value == s.sent);
+            f.echo();
+            f.report(s.room);
+            observe(f.model, message(s.address, MessageNumber::ENUM_in_state_thermo, s.thermo));
+            assert(f.model.state().phase == ExternalTemperaturePhase::AwaitReport);
+            f.external_report(s.external);
+            assert(!f.model.state().reported_match);
+            if (alt)
+            {
+                assert(f.model.state().phase == ExternalTemperaturePhase::FollowingExternal);
+                assert(f.model.state().external_reported_match && f.model.state().enabled);
+                assert(f.model.state().thermo_demand == s.thermo);
+                assert(f.model.state().reported == s.room / 10.0f);
+                f.target.now += 45000;
+                f.model.receive_sample(s.sent / 10.0f);
+                f.model.update();
+                assert(f.target.pending.size() == 1);
+            }
+            else
+            {
+                f.target.now += 45000;
+                f.model.update();
+                f.reason("reported_temperature_not_following");
+                assert(f.target.pending.empty());
+            }
+        }
+    }
+}
+
+static void alternative_requires_fresh_notification_and_echo()
+{
+    // A matching pre-echo Notification, wrong source, unsolicited Response, or
+    // pure Response cannot authorize the next write.
+    Fixture f(0, Mode::Heat, false, false, "20.00.01", true);
+    f.model.options.verification_timeout = 45000;
+    f.external_report(200);
+    f.send();
+    f.external_report(200);
+    f.report(170);
+    auto wrong = f.response();
+    ++wrong.command.packetNumber;
+    observe(f.model, wrong);
+    observe(f.model, f.response(DataType::Ack));
+    assert(f.model.state().phase == ExternalTemperaturePhase::AwaitEcho);
+    f.echo();
+    assert(f.model.state().phase == ExternalTemperaturePhase::AwaitReport);
+    observe(f.model, message("20.00.02", MessageNumber::VAR_in_temp_external_f, 200));
+    observe(f.model, f.response()); // duplicate Response isn't a Notification
+    assert(!f.model.state().external_reported_match);
+    f.external_report(200);
+    assert(f.model.state().phase == ExternalTemperaturePhase::FollowingExternal);
+    assert(!f.model.state().reported_match && f.model.state().external_reported_match);
+    // A second write must clear the previous transaction evidence.
+    f.target.now += 45000;
+    f.model.receive_sample(20);
+    f.model.update(); f.target.deliver(); f.echo();
+    f.report(170);
+    assert(f.model.state().phase == ExternalTemperaturePhase::AwaitReport && !f.model.state().external_reported_match);
+    f.target.now += 45000;
+    f.model.update();
+    f.reason("external_report_not_following");
+}
+
+static void alternative_requires_valid_4204_and_no_late_evidence()
+{
+    for (int scenario : {0, 1, 2})
+    {
+        Fixture f(0, Mode::Heat, false, false, "20.00.01", true);
+        f.model.options.verification_timeout = 45000;
+        f.send(); f.echo();
+        if (scenario == 0)
+        {
+            f.external_report(200); // no post-send 4204
+            assert(f.model.state().phase == ExternalTemperaturePhase::AwaitReport);
+            f.target.now += 45000; f.model.update();
+            f.reason("external_report_not_following");
+        }
+        else if (scenario == 1)
+        {
+            f.report(170);
+            f.target.now += 45000;
+            f.external_report(200); // deadline expired even before loop
+            f.reason("external_report_not_following");
+        }
+        else
+        {
+            f.external_report(200);
+            f.report(0x7fff);
+            f.reason("invalid_reported_temperature");
+        }
+    }
+}
+
+static void alternative_divergence_stops_and_releases()
+{
+    for (int invalid : {199 /* in tolerance */, 190, 0x7fff, 0xffff})
+    {
+        Fixture f(0, Mode::Heat, true, true, "20.00.01", true);
+        f.send(); f.echo();
+        f.report(170); f.external_report(200);
+        assert(f.model.state().phase == ExternalTemperaturePhase::FollowingExternal);
+        f.report(160); // control temperature may change; never a fake 4204 match
+        observe(f.model, message(f.model.address(), MessageNumber::ENUM_in_state_thermo, 1));
+        assert(f.model.state().enabled && !f.model.state().reported_match);
+        f.external_report(invalid);
+        if (invalid == 199)
+        {
+            assert(f.model.state().enabled);
+            // Queue a refresh and disqualify it before UART delivery.
+            f.target.now += 45000; f.model.receive_sample(20); f.model.update();
+            assert(f.target.pending.size() == 1);
+            f.external_report(190);
+            f.reason("external_report_diverged");
+            f.target.deliver(); // canceled refresh, never transmitted
+            assert(f.target.sent.size() == 1);
+        }
+        else f.reason(invalid == 190 ? "external_report_diverged" : "invalid_external_report");
+        f.model.update();
+        assert(f.target.pending.size() == 1);
+        f.target.deliver();
+        assert(f.target.sent.size() == 2 && f.target.sent.back().messages[0].value == 0x7fff);
+        auto reply = f.response(); reply.messages[0].value = 200;
+        observe(f.model, reply);
+        assert(string(f.model.state().release_status) == "response_received_unverified");
+        assert(!f.model.state().enabled && !f.model.state().external_reported_match);
+        f.target.now += 5000; f.model.update();
+        assert(f.target.pending.empty()); // no retry after valid response
+    }
+}
+
+static void alternative_acknowledgement_and_operating_guards()
+{
+    // Configuration must fail closed even outside Python codegen.
+    ExternalTarget target;
+    ExternalRoomTemperature unacknowledged(&target, "20.00.01", "50.00.00");
+    unacknowledged.options.verify_reported_4203 = true;
+    unacknowledged.begin();
+    assert(string(unacknowledged.state().reason) == "invalid_configuration");
+    for (int stop : {0, 1, 2, 3})
+    {
+        Fixture f(0, Mode::Heat, false, false, "20.00.01", true);
+        f.send(); f.echo(); f.report(170); f.external_report(200);
+        assert(f.model.state().phase == ExternalTemperaturePhase::FollowingExternal);
+        if (stop == 0) observe(f.model, message(f.model.address(), MessageNumber::ENUM_in_operation_power, 0));
+        if (stop == 1) f.status(Mode::Fan);
+        if (stop == 2) { f.target.ready = false; f.model.update(); }
+        if (stop == 3) { f.target.now += f.model.options.max_age + 1; f.model.update(); }
+        f.reason(stop == 0 ? "unit_off" : stop == 1 ? "mode_changed" : stop == 2 ? "bus_not_ready" : "sensor_stale");
+        assert(f.target.sent.size() == 1 && f.target.pending.empty());
+    }
+}
+
 static void multi_device_and_decoder()
 {
     Fixture f;
@@ -1022,6 +1230,11 @@ int main()
         {"release retry guards and reboot", release_retry_guard_failures_are_terminal},
         {"Lukas raw release frames and debug correlation", release_raw_replay_and_debug_correlation},
         {"outdoor burst replay and successful guarded retry", release_retry_ignores_outdoor_burst},
+        {"Andreas four CSV fixtures and strict/alternative verification", andreas_csv_snapshots},
+        {"alternative requires exact response and subsequent readback", alternative_requires_fresh_notification_and_echo},
+        {"alternative valid 4204 and deadline", alternative_requires_valid_4204_and_no_late_evidence},
+        {"alternative divergence, queued cancellation and release", alternative_divergence_stops_and_releases},
+        {"alternative acknowledgements and operating guards", alternative_acknowledgement_and_operating_guards},
         {"multiple units/decoder integration", multi_device_and_decoder},
     };
     for (const auto &test : tests) { test.second(); cout << "PASS " << test.first << endl; }

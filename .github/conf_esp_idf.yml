@@ -45,6 +45,8 @@ samsung_ac:
         experimental: true
         acknowledge_latched_temperature: true
         controller_absent_confirmed: true
+        experimental_verify_reported_4203: true
+        acknowledge_unverified_control: true
         sensor: external_temperature_fixture
         source_address: "50.00.00"
         debug: true
@@ -60,6 +62,12 @@ samsung_ac:
           name: Test_external_temperature_fresh
         reported_match:
           name: Test_external_temperature_reported_match
+        external_reported_temperature:
+          name: Test_external_temperature_reported_4203
+        external_reported_match:
+          name: Test_external_temperature_reported_4203_match
+        thermo_demand:
+          name: Test_external_temperature_thermo_demand
         status:
           name: Test_external_temperature_status
         failures:

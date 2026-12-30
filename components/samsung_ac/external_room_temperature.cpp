@@ -26,6 +26,7 @@ namespace samsung_ac
             case ExternalTemperaturePhase::AwaitEcho: return "awaiting_echo";
             case ExternalTemperaturePhase::AwaitReport: return "awaiting_report";
             case ExternalTemperaturePhase::Following: return "reported_match";
+            case ExternalTemperaturePhase::FollowingExternal: return "external_reported_match";
             case ExternalTemperaturePhase::Fault: return "fault";
         }
         return "unknown";
@@ -54,6 +55,7 @@ namespace samsung_ac
         config_valid_ = valid_address(address_, 0x20) && valid_address(source_, 0x50) &&
             Address::get_my_address().to_string() == "80.ff.00" &&
             (!o.release_retry || o.release_on_stop) &&
+            (!o.verify_reported_4203 || o.acknowledge_unverified_control) &&
             o.update_interval >= 30000 && o.update_interval <= 300000 &&
             o.max_age >= o.update_interval && o.max_age <= 7200000 &&
             o.observe_for >= 30000 && o.observe_for <= 300000 &&
@@ -70,6 +72,8 @@ namespace samsung_ac
         address_ = Address::parse(address_).to_string();
         source_ = Address::parse(source_).to_string();
         if (options.release_on_stop) state_.release_status = "not_attempted";
+        if (o.verify_reported_4203)
+            ESP_LOGW(EXTERNAL_TEMP_TAG, "device=%s experimental_verify_reported_4203=1 control_loop=unverified physical_supervision_required=1", address_.c_str());
         if (o.max_age > 600000)
             ESP_LOGW(EXTERNAL_TEMP_TAG, "device=%s max_age exceeds 10 minutes; a lost source can leave a stale value active longer. Genuine source events are required.", address_.c_str());
         ESP_LOGI(EXTERNAL_TEMP_TAG, "device=%s event=start enabled=0 source=%s fallback=unverified supervised_only=1",
@@ -125,6 +129,7 @@ namespace samsung_ac
         ++generation_;
         state_.enabled = false;
         state_.reported_match = false;
+        state_.external_reported_match = false;
         ++state_.failures;
         ESP_LOGW(EXTERNAL_TEMP_TAG, "device=%s event=fault reason=%s last_sent=%.1f fallback=unverified latched_possible=1 manual_rearm=required",
                  address_.c_str(), reason, state_.transmitted);
@@ -182,6 +187,7 @@ namespace samsung_ac
             ++generation_;
             state_.enabled = false;
             state_.reported_match = false;
+            state_.external_reported_match = false;
             request_release();
             transition(ExternalTemperaturePhase::Disabled, "manual_disable_fallback_unverified", true);
             return false;
@@ -201,7 +207,10 @@ namespace samsung_ac
         ++generation_;
         arm_revision_ = sample_revision_;
         echo_seen_ = false;
+        post_tx_report_ = false;
+        post_echo_external_report_ = false;
         state_.reported_match = false;
+        state_.external_reported_match = false;
         state_.enabled = true;
         // A startup or reconnect snapshot alone cannot trigger a write.
         transition(ExternalTemperaturePhase::AwaitSample, "manual_enable_requires_new_sample", true);
@@ -244,11 +253,12 @@ namespace samsung_ac
         else if (state_.phase == ExternalTemperaturePhase::AwaitEcho && now - state_.sent_at >= options.response_timeout)
             fault("response_timeout");
         else if (state_.phase == ExternalTemperaturePhase::AwaitReport && now - state_.sent_at >= options.verification_timeout)
-            fault("reported_temperature_not_following");
+            fault(options.verify_reported_4203 ? "external_report_not_following" : "reported_temperature_not_following");
         else if (state_.phase == ExternalTemperaturePhase::AwaitSample && sample_revision_ != arm_revision_)
             transition(ExternalTemperaturePhase::Ready, "new_measurement");
 
-        if (state_.enabled && (state_.phase == ExternalTemperaturePhase::Ready || state_.phase == ExternalTemperaturePhase::Following) &&
+        if (state_.enabled && (state_.phase == ExternalTemperaturePhase::Ready || state_.phase == ExternalTemperaturePhase::Following ||
+                               state_.phase == ExternalTemperaturePhase::FollowingExternal) &&
             (!state_.transmissions || now - state_.sent_at >= options.update_interval))
             queue_write();
     }
@@ -307,7 +317,9 @@ namespace samsung_ac
         if (options.release_on_stop) state_.release_status = "latched_possible";
         echo_seen_ = false;
         post_tx_report_ = false;
+        post_echo_external_report_ = false;
         state_.reported_match = false;
+        state_.external_reported_match = false;
         if (options.debug)
         {
             ESP_LOGD(EXTERNAL_TEMP_TAG, "device=%s ms=%lu event=sent source=%s class=50 type=Write msg=4203 encoded=%d value=%.1f pn=%u age_ms=%lu retry=0",
@@ -473,29 +485,50 @@ namespace samsung_ac
 
     void ExternalRoomTemperature::compare_report()
     {
-        if (!state_.enabled || !post_tx_report_)
+        if (!state_.enabled || (!post_tx_report_ && !post_echo_external_report_))
             return;
         if (const char *reason = unsafe_reason())
         {
             fault(reason);
             return;
         }
+        const bool alternative = options.verify_reported_4203;
         const uint32_t elapsed = target_->get_miliseconds() - state_.sent_at;
         if ((state_.phase == ExternalTemperaturePhase::AwaitEcho && elapsed >= options.response_timeout) ||
             (state_.phase == ExternalTemperaturePhase::AwaitReport && elapsed >= options.verification_timeout))
         {
-            fault(state_.phase == ExternalTemperaturePhase::AwaitEcho ? "response_timeout" : "reported_temperature_not_following");
+            fault(state_.phase == ExternalTemperaturePhase::AwaitEcho ? "response_timeout" :
+                  alternative ? "external_report_not_following" : "reported_temperature_not_following");
             return;
         }
         const float difference = state_.reported - state_.transmitted;
-        state_.reported_match = std::fabs(difference) <= options.tolerance;
+        const float external_difference = state_.external_reported - state_.transmitted;
+        const bool previous_external_match = state_.external_reported_match;
+        // The 4204 diagnostic retains its original meaning in both modes.
+        state_.reported_match = post_tx_report_ && std::fabs(difference) <= options.tolerance;
+        state_.external_reported_match = post_echo_external_report_ && std::fabs(external_difference) <= options.tolerance;
         if (options.debug)
         {
-            ESP_LOGD(EXTERNAL_TEMP_TAG, "device=%s requested=%.1f reported=%.1f difference=%.1f echo_correlated=%d mode=%d power=%d control_loop=unverified",
-                     address_.c_str(), state_.transmitted, state_.reported, difference, echo_seen_,
+            ESP_LOGD(EXTERNAL_TEMP_TAG, "device=%s requested=%.1f reported=%.1f difference=%.1f reported_4203=%.1f external_difference=%.1f external_match=%d echo_correlated=%d mode=%d power=%d control_loop=unverified",
+                     address_.c_str(), state_.transmitted, state_.reported, difference, state_.external_reported,
+                     external_difference, state_.external_reported_match, echo_seen_,
                      static_cast<int>(state_.mode), state_.power.value_or(false));
         }
-        if (state_.phase == ExternalTemperaturePhase::Following && !state_.reported_match)
+        if (alternative)
+        {
+            // Do not let a divergent report race a refresh already waiting in the UART queue.
+            if ((state_.phase == ExternalTemperaturePhase::FollowingExternal ||
+                 (state_.phase == ExternalTemperaturePhase::Queued && previous_external_match)) &&
+                !state_.external_reported_match)
+                fault("external_report_diverged");
+            else if (state_.phase == ExternalTemperaturePhase::AwaitReport && echo_seen_ &&
+                     state_.external_reported_match && post_tx_report_)
+            {
+                state_.verified_at = target_->get_miliseconds();
+                transition(ExternalTemperaturePhase::FollowingExternal, "echo_and_external_report_match_control_unverified");
+            }
+        }
+        else if (state_.phase == ExternalTemperaturePhase::Following && !state_.reported_match)
             fault("reported_temperature_diverged");
         else if (echo_seen_ && state_.reported_match &&
                  (state_.phase == ExternalTemperaturePhase::AwaitEcho || state_.phase == ExternalTemperaturePhase::AwaitReport))
@@ -633,6 +666,34 @@ namespace samsung_ac
                     state_.mode = next;
                     mode_at_ = now;
                 }
+                else if (message.messageNumber == MessageNumber::ENUM_in_state_thermo)
+                {
+                    state_.thermo_demand = message.value == 0 || message.value == 1 ? static_cast<float>(message.value) : NAN;
+                    if (options.debug)
+                        ESP_LOGD(EXTERNAL_TEMP_TAG, "device=%s event=thermo_demand value=%.0f control_loop=unverified",
+                                 address_.c_str(), state_.thermo_demand);
+                }
+                else if (message.messageNumber == MessageNumber::VAR_in_temp_external_f)
+                {
+                    const float value = static_cast<int16_t>(message.value) / 10.0f;
+                    if (message.type != MessageSetType::Variable || !valid_temperature(value))
+                    {
+                        state_.external_reported = NAN;
+                        state_.external_reported_match = false;
+                        if (state_.enabled && options.verify_reported_4203) fault("invalid_external_report");
+                        continue;
+                    }
+                    state_.external_reported = value;
+                    if (state_.enabled && echo_seen_ &&
+                        (state_.phase == ExternalTemperaturePhase::AwaitReport ||
+                         state_.phase == ExternalTemperaturePhase::Following ||
+                         state_.phase == ExternalTemperaturePhase::FollowingExternal ||
+                         (state_.phase == ExternalTemperaturePhase::Queued && post_echo_external_report_)))
+                        post_echo_external_report_ = true;
+                    // In strict mode this is only a diagnostic; do not use it to advance the gate.
+                    if (!options.verify_reported_4203 && state_.enabled && post_echo_external_report_)
+                        state_.external_reported_match = std::fabs(value - state_.transmitted) <= options.tolerance;
+                }
                 else if (message.messageNumber == MessageNumber::VAR_in_temp_room_f)
                 {
                     const float value = static_cast<int16_t>(message.value) / 10.0f;
@@ -643,13 +704,13 @@ namespace samsung_ac
                     }
                     state_.reported = value;
                     if (state_.phase == ExternalTemperaturePhase::AwaitEcho || state_.phase == ExternalTemperaturePhase::AwaitReport ||
-                        state_.phase == ExternalTemperaturePhase::Following)
+                        state_.phase == ExternalTemperaturePhase::Following || state_.phase == ExternalTemperaturePhase::FollowingExternal)
                         post_tx_report_ = true;
-                    compare_report();
+                    if (!options.verify_reported_4203) compare_report();
                 }
             }
             else if (correlated && state_.phase == ExternalTemperaturePhase::AwaitEcho &&
-                     message.messageNumber == MessageNumber::VAR_in_temp_external_f)
+                     message.messageNumber == MessageNumber::VAR_in_temp_external_f && message.type == MessageSetType::Variable)
             {
                 if (now - state_.sent_at >= options.response_timeout)
                 {
@@ -666,6 +727,8 @@ namespace samsung_ac
                 compare_report();
             }
         }
+        if (options.verify_reported_4203 && type == DataType::Notification && relevant)
+            compare_report();
         notify();
     }
 }

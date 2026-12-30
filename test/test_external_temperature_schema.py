@@ -34,6 +34,8 @@ class ExternalSchemaTest(unittest.TestCase):
         self.assertEqual(e["max_age"].total_milliseconds, 120000)
         self.assertFalse(e["experimental_release_on_stop"])
         self.assertFalse(e["experimental_release_retry"])
+        self.assertFalse(e["experimental_verify_reported_4203"])
+        self.assertFalse(e["acknowledge_unverified_control"])
         self.assertEqual(e["verification_timeout"].total_milliseconds, 300000)
 
     def test_explicit_long_event_age(self):
@@ -55,6 +57,16 @@ class ExternalSchemaTest(unittest.TestCase):
         conf["external_room_temperature"]["experimental_release_retry"] = True
         conf["external_room_temperature"]["experimental_release_on_stop"] = True
         self.assertTrue(C.DEVICE_SCHEMA(conf)["external_room_temperature"]["experimental_release_retry"])
+
+    def test_alternative_requires_separate_acknowledgement(self):
+        conf = self.config()
+        conf["external_room_temperature"]["experimental_verify_reported_4203"] = True
+        with self.assertRaisesRegex(cv.Invalid, "acknowledge_unverified_control"):
+            C.DEVICE_SCHEMA(conf)
+        conf = self.config()
+        conf["external_room_temperature"].update(experimental_verify_reported_4203=True,
+                                                  acknowledge_unverified_control=True)
+        self.assertTrue(C.DEVICE_SCHEMA(conf)["external_room_temperature"]["experimental_verify_reported_4203"])
 
     def test_requires_explicit_acknowledgements(self):
         for key in ("experimental", "acknowledge_latched_temperature", "controller_absent_confirmed"):
@@ -100,7 +112,7 @@ class ExternalSchemaTest(unittest.TestCase):
                 C.DEVICE_SCHEMA(conf)
 
     def test_feedback_rejected(self):
-        for key in ("room_temperature", "input_temperature", "sent_temperature", "reported_temperature", "failures"):
+        for key in ("room_temperature", "input_temperature", "sent_temperature", "reported_temperature", "external_reported_temperature", "thermo_demand", "failures"):
             conf = self.config()
             if key == "room_temperature":
                 conf[key] = {"id": "office_source", "name": "Room"}
@@ -109,8 +121,19 @@ class ExternalSchemaTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(cv.Invalid):
                 C.DEVICE_SCHEMA(conf)
 
+    def test_cross_device_external_readback_feedback_rejected(self):
+        for key in ("external_reported_temperature", "thermo_demand"):
+            first = C.DEVICE_SCHEMA(self.config())
+            second_config = self.config()
+            second_config["address"] = "20.00.02"
+            second_config["external_room_temperature"]["sensor"] = "other_sensor"
+            second_config["external_room_temperature"][key] = {"id": "office_source", "name": "Other readback"}
+            second = C.DEVICE_SCHEMA(second_config)
+            with self.subTest(key=key), self.assertRaises(cv.Invalid):
+                C.validate_external_devices({"devices": [first, second]})
+
     def test_unknown_fallback_options_rejected(self):
-        for key in ("auto_enable", "fallback_temperature", "power_off_on_failure", "sensor_selection", "retries"):
+        for key in ("auto_enable", "fallback_temperature", "power_off_on_failure", "sensor_selection", "retries", "verification_offset", "disable_verification"):
             conf = self.config()
             conf["external_room_temperature"][key] = True
             with self.subTest(key=key), self.assertRaises(cv.Invalid):
@@ -132,7 +155,7 @@ class ExternalSchemaTest(unittest.TestCase):
 
 
 class ExternalDocumentationTest(unittest.TestCase):
-    def generate(self, native, release=False, retry=False):
+    def generate(self, native, release=False, retry=False, alternative=False):
         doc = (ROOT / "docs_src/wiki/External-Room-Temperature.md").read_text(encoding="utf-8")
         blocks = re.findall(r"```yaml\n(.*?)```", doc, re.S)
         config = yaml.safe_load(blocks[0])
@@ -142,8 +165,16 @@ class ExternalDocumentationTest(unittest.TestCase):
             config["samsung_ac"]["devices"][0]["external_room_temperature"]["experimental_release_on_stop"] = True
         if retry:
             config["samsung_ac"]["devices"][0]["external_room_temperature"]["experimental_release_retry"] = True
+        if alternative:
+            ext = config["samsung_ac"]["devices"][0]["external_room_temperature"]
+            ext.update(experimental_verify_reported_4203=True, acknowledge_unverified_control=True,
+                       external_reported_temperature={"name": "External readback"},
+                       external_reported_match={"name": "External readback match"},
+                       thermo_demand={"name": "Thermo demand"})
         name = "external-native-example" if native else "external-ha-example"
-        if retry:
+        if alternative:
+            name = "external-alt-example"
+        elif retry:
             name += "-retry"
         elif release:
             name += "-release"
@@ -166,6 +197,11 @@ class ExternalDocumentationTest(unittest.TestCase):
         self.assertIn("->set_timing(45000, 120000, 60000, 5000, 300000)", generated)
         self.assertIn("->set_release_on_stop(" + ("true" if release else "false") + ")", generated)
         self.assertIn("->set_release_retry(" + ("true" if retry else "false") + ")", generated)
+        self.assertIn("->set_verify_reported_4203(" + ("true" if alternative else "false") + ", " +
+                      ("true" if alternative else "false") + ")", generated)
+        if alternative:
+            for setter in ("set_external_reported_sensor", "set_external_match_sensor", "set_thermo_demand_sensor"):
+                self.assertIn("->" + setter + "(", generated)
         self.assertNotIn('"20.00.02", "50.', generated)
         self.assertNotIn('"20.00.00", "50.', generated)
         self.assertNotIn("->turn_on()", generated)
@@ -178,6 +214,9 @@ class ExternalDocumentationTest(unittest.TestCase):
 
     def test_opt_in_release_example_generates(self):
         self.generate(False, release=True)
+
+    def test_alternative_example_generates(self):
+        self.generate(False, alternative=True)
 
     def test_opt_in_release_retry_example_generates(self):
         self.generate(False, release=True, retry=True)

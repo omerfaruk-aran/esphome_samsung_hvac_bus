@@ -80,11 +80,15 @@ namespace samsung_ac
         publish_changed(input_diagnostic_, state.input);
         publish_changed(sent_diagnostic_, state.transmitted);
         publish_changed(reported_diagnostic_, state.reported);
+        publish_changed(external_reported_diagnostic_, state.external_reported);
+        publish_changed(thermo_demand_, state.thermo_demand);
         publish_changed(failures_, state.failures);
         if (fresh_ != nullptr && (!fresh_->has_state() || fresh_->state != state.fresh))
             fresh_->publish_state(state.fresh);
         if (match_ != nullptr && (!match_->has_state() || match_->state != state.reported_match))
             match_->publish_state(state.reported_match);
+        if (external_match_ != nullptr && (!external_match_->has_state() || external_match_->state != state.external_reported_match))
+            external_match_->publish_state(state.external_reported_match);
         if (status_ != nullptr)
         {
             std::string value = std::string(ExternalRoomTemperature::phase_name(state.phase)) + ":" + state.reason;

@@ -1,6 +1,6 @@
 # External room temperature (NASA, experimental)
 
-**Supervised experiments only. One community heating installation has passed a re-test of revision `032e0b0`, including physical release in three cases. The updated release/retry revision still needs device validation; production use remains blocked.**
+**Supervised experiments only. One community heating installation has passed a re-test of revision `032e0b0`, including physical release in three cases. The updated release/retry and alternative verification revision still needs device validation; production use remains blocked.**
 This optional feature sends an external Celsius measurement to one NASA F1/F2 indoor
 unit. It is disabled by default, including after every ESP restart. It does not
 change the climate entity's setpoint, temperature offset, display-light switch, or
@@ -15,7 +15,7 @@ tester demonstrated `0x7FFF` release on one multi-split NASA installation in
 heating and idle. On 2026-12-29 [Lukas tested the draft](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8200881447) on an AJ052TXJ3KG/EU system in heating: 32/32 writes received a correlated Response, 30/30 completed reported matches, and manual release returned to the internal reading. Off/fan release received a Response but physical restoration could not be distinguished. This is one installation; unattended/production use remains blocked.
 On 2026-12-30 [Lukas re-tested `032e0b0`](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222387485) on the same AJ052TXJ3KG/EU heating installation using a direct on-change Home Assistant sensor: 32/32 correlated Responses (29 normal writes and three releases), 28/28 completed exact `0x4204` matches, median 162 s to match. All three releases (manual disable, indoor power off and switching to fan mode) returned to the independently distinguishable internal-sensor reading and reported `response_received_unverified`. That status intentionally remains unverified for other models. No cooling or single-split validation follows from this test.
 
-[Andreas reported](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222905249) that `0x4204` is often approximately 3 K lower than `0x4203` on two units, including while off, with changes near the setpoint during demand transitions. Installer compensation is a plausible hypothesis, not confirmed. Keep the mandatory report-match gate; do not compensate by changing the value sent or by blindly adding a verification offset. More traces across heating cycles and cooling are needed.
+[Andreas supplied four HA history CSVs](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8235632748) for two indoor units. Over 257.25 combined valid device-hours in heating with power ON, 0x4203 was within 0.5 K of the sent temperature for at least 99.97% of recorded time in each file; 0x4204 never matched that tolerance. A fixed 3 K correction fit only 63.63% and 24.80% of recent thermostat-on intervals on the respective units. This makes a fixed correction unsuitable. A separate opt-in verifies the reported external reference instead, without claiming physical control or changing the value sent. The strict 0x4204 policy remains the default. These histories have no raw response correlation or independent control/physical release evidence.
 
 Do not configure automations to enable this switch or re-enable it after faults.
 
@@ -87,6 +87,8 @@ samsung_ac:
         maximum: 40
         max_step: 5
         tolerance: 0.5
+        experimental_verify_reported_4203: false
+        acknowledge_unverified_control: false
         experimental_release_on_stop: false
         experimental_release_retry: false
         debug: true
@@ -104,6 +106,12 @@ samsung_ac:
           name: "Office External Temperature Fresh"
         reported_match:
           name: "Office External Temperature Reported Match"
+        external_reported_temperature:
+          name: "Office External Temperature Unit 4203"
+        external_reported_match:
+          name: "Office External Temperature Unit 4203 Match"
+        thermo_demand:
+          name: "Office External Temperature Thermostat Demand"
         status:
           name: "Office External Temperature Status"
         failures:
@@ -156,6 +164,8 @@ them; arrange genuine periodic measurement reports or keep it disabled. For a su
 | `minimum`, `maximum` | 5–40 °C software envelope; configurable within −20–60 °C, minimum below maximum. This is not a hardware rating. |
 | `max_step` | 5 °C between accepted raw events; 0.1–20 °C. |
 | `tolerance` | 0.5 °C for reported match; 0.1–2 °C. |
+| `experimental_verify_reported_4203` | False; separate supervised alternative, requires `acknowledge_unverified_control: true`. |
+| `acknowledge_unverified_control` | False; required acknowledgement for the alternative, not a safety guarantee. |
 | `debug`, `debug_raw` | Both false by default. Raw logging additionally requires VERY_VERBOSE logger level. |
 | Diagnostic entities | All optional. `enable_switch` always starts OFF; restore modes and inversion are rejected. |
 
@@ -184,9 +194,9 @@ them; arrange genuine periodic measurement reports or keep it disabled. For a su
    tolerance and deadline. `reported_match` compares that report to the last sent
    value; the `reported_match` phase additionally requires the correlated echo.
    Neither proves physical control or source selection. Heating/cooling must be
-   assessed separately. A later divergent report faults. Some units report `0x4204` about every 162 s, so the default deadline is 300 s. A unit whose `0x4204` does not follow the injected value is not supported by this conservative verification; do not disable it or apply a fixed heating offset. The reported 2 K and 5 K heating compensation differences may depend on installer settings; those are not changed by this feature.
+   assessed separately. A later divergent report faults. Some units report `0x4204` about every 162 s, so the default deadline is 300 s. A unit whose `0x4204` does not follow the injected value is not supported by this conservative verification; do not apply a fixed heating offset or fall back automatically. The separate supervised alternative below is not proof of control. The reported 2 K and 5 K heating compensation differences may depend on installer settings; those are not changed by this feature.
 6. Refresh no faster than the configured interval after actual send and only after
-   both pieces of evidence. Sensor expiry, invalid/implausible input, bus failure,
+   all evidence required by the selected verification policy. Sensor expiry, invalid/implausible input, bus failure,
    unit power OFF, mode change, invalid operating report or verification failure
    disables the sender and requires manual rearm after investigation.
 
@@ -204,6 +214,45 @@ write, auto rearm, or automatic display suppression is implemented. Normal clima
 commands remain available to the operator; their power/mode reports invalidate an
 active injection session. Sensor-step validation retains its last accepted baseline
 across sessions; investigate a large discontinuity instead of repeatedly rearming.
+
+## Experimental alternative verification (default OFF)
+
+For units that reproduce the 0x4203/0x4204 difference, the optional per-unit
+policy requires both of these extra flags in the existing `external_room_temperature`
+block. Do not enable this on a production or unattended installation.
+
+```yaml
+experimental_verify_reported_4203: true
+acknowledge_unverified_control: true
+```
+
+- The exact, timely, correlated `Response 0x4203` remains mandatory for every write.
+- A separate **target indoor Notification of 0x4203 after that Response**, within
+  the configured tolerance and verification deadline, and a valid target 0x4204
+  Notification after actual transmission are both required. Neither a cached
+  value, the Response itself, a Notification before the Response nor another
+  unit's report is sufficient.
+- In this policy, 0x4204 is monitored but need not numerically match the sent
+  value. `reported_match` retains its original meaning; it may legitimately be
+  false while `external_reported_match` is true.
+- The phase `external_reported_match` and reason
+  `echo_and_external_report_match_control_unverified` describe protocol evidence
+  only. They do not certify the indoor unit uses the external reference for regulation.
+- Missing, late, invalid or subsequently divergent required reports, all other
+  safety guards and release handling remain fail-closed. There is no automatic
+  fallback between policies, no automatic compensation and no new wire command.
+- `external_reported_temperature` displays the last observed 0x4203;
+  `external_reported_match` compares a post-echo observation to the actual
+  last sent value and clears on new send, fault or disable.
+  `thermo_demand` records 0x4028 (0 off, 1 on, unknown otherwise);
+  it is diagnostic only and is not a compressor signal or control gate.
+  Last observations may be stale.
+
+The CSV histories do not contain Responses or packet timestamps; they cannot
+verify the stricter transaction requirement. Confirm that behavior on real hardware
+with raw NASA captures under independent physical supervision and an established
+recovery procedure. Verify actual room regulation separately before considering
+any model supported. The default policy and all acknowledgement gates are unchanged.
 
 ## Experimental release (default OFF)
 
@@ -317,3 +366,5 @@ display, Non-NASA queue and climate custom-mode regressions. The existing Arduin
 and ESP-IDF CI configs include an unavailable test source and all diagnostics to
 compile the optional feature while the sender remains OFF. These are software
 fixtures, not hardware validation.
+
+The original four Andreas CSVs are kept in `test/fixtures/external_temperature/andreas/`. Run `python test/test_external_temperature_csv.py` for the interval-weighted data regressions. Selected observations also exercise the default and alternative policies via synthetic CRC-valid packets in the native suite. These are not raw-frame replays of Andreas’s HA histories.

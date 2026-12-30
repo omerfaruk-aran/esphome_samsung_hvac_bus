@@ -347,13 +347,15 @@ def validate_external(config):
         raise cv.Invalid("temperature limits must be finite")
     if config["enable_switch"]["restore_mode"] != "DISABLED":
         raise cv.Invalid("external temperature must start disabled; restore_mode must be DISABLED")
+    if config["experimental_verify_reported_4203"] and not config["acknowledge_unverified_control"]:
+        raise cv.Invalid("experimental_verify_reported_4203 requires acknowledge_unverified_control: true")
     if config["experimental_release_retry"] and not config["experimental_release_on_stop"]:
         raise cv.Invalid("experimental_release_retry requires experimental_release_on_stop")
     if config["minimum"] >= config["maximum"]:
         raise cv.Invalid("minimum must be below maximum")
     if config["max_age"] < config["update_interval"]:
         raise cv.Invalid("max_age must be at least update_interval")
-    for key in ("input_temperature", "sent_temperature", "reported_temperature", "failures"):
+    for key in ("input_temperature", "sent_temperature", "reported_temperature", "external_reported_temperature", "thermo_demand", "failures"):
         if key in config and config[key][CONF_ID] == config["sensor"]:
             raise cv.Invalid("source sensor cannot be an external temperature diagnostic")
     return config
@@ -381,15 +383,18 @@ EXTERNAL_TEMPERATURE_SCHEMA = cv.All(
         cv.Optional("tolerance", default=0.5): cv.float_range(min=0.1, max=2),
         cv.Optional("experimental_release_on_stop", default=False): cv.boolean,
         cv.Optional("experimental_release_retry", default=False): cv.boolean,
+        cv.Optional("experimental_verify_reported_4203", default=False): cv.boolean,
+        cv.Optional("acknowledge_unverified_control", default=False): cv.boolean,
         cv.Optional("debug", default=False): cv.boolean,
         cv.Optional("debug_raw", default=False): cv.boolean,
         **{cv.Optional(key): sensor.sensor_schema(
             unit_of_measurement=UNIT_CELSIUS, accuracy_decimals=1,
             device_class=DEVICE_CLASS_TEMPERATURE, entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
-        ) for key in ("input_temperature", "sent_temperature", "reported_temperature")},
+        ) for key in ("input_temperature", "sent_temperature", "reported_temperature", "external_reported_temperature")},
+        cv.Optional("thermo_demand"): sensor.sensor_schema(accuracy_decimals=0, entity_category=ENTITY_CATEGORY_DIAGNOSTIC),
         cv.Optional("failures"): sensor.sensor_schema(accuracy_decimals=0, entity_category=ENTITY_CATEGORY_DIAGNOSTIC),
         **{cv.Optional(key): binary_sensor.binary_sensor_schema(entity_category=ENTITY_CATEGORY_DIAGNOSTIC)
-           for key in ("fresh", "reported_match")},
+           for key in ("fresh", "reported_match", "external_reported_match")},
         cv.Optional("status"): text_sensor.text_sensor_schema(entity_category=ENTITY_CATEGORY_DIAGNOSTIC),
     }), validate_external,
 )
@@ -840,7 +845,7 @@ def validate_external_devices(config):
     outputs = [d[CONF_DEVICE_ROOM_TEMPERATURE][CONF_ID] for d in devices if CONF_DEVICE_ROOM_TEMPERATURE in d]
     for device in external:
         ext = device["external_room_temperature"]
-        outputs.extend(ext[key][CONF_ID] for key in ("input_temperature", "sent_temperature", "reported_temperature", "failures") if key in ext)
+        outputs.extend(ext[key][CONF_ID] for key in ("input_temperature", "sent_temperature", "reported_temperature", "external_reported_temperature", "thermo_demand", "failures") if key in ext)
     for device in external:
         if device["external_room_temperature"]["sensor"] in outputs:
             raise cv.Invalid("external source cannot feed back a bus temperature or injection diagnostic")
@@ -972,12 +977,15 @@ async def to_code(config):
             cg.add(controller.set_logging(ext["debug"], ext["debug_raw"]))
             cg.add(controller.set_release_on_stop(ext["experimental_release_on_stop"]))
             cg.add(controller.set_release_retry(ext["experimental_release_retry"]))
+            cg.add(controller.set_verify_reported_4203(ext["experimental_verify_reported_4203"], ext["acknowledge_unverified_control"]))
             for key, method in (("input_temperature", "set_input_sensor"), ("sent_temperature", "set_sent_sensor"),
-                                ("reported_temperature", "set_reported_sensor"), ("failures", "set_failures_sensor")):
+                                ("reported_temperature", "set_reported_sensor"), ("external_reported_temperature", "set_external_reported_sensor"),
+                                ("thermo_demand", "set_thermo_demand_sensor"), ("failures", "set_failures_sensor")):
                 if key in ext:
                     entity = await sensor.new_sensor(ext[key])
                     cg.add(getattr(controller, method)(entity))
-            for key, method in (("fresh", "set_fresh_sensor"), ("reported_match", "set_match_sensor")):
+            for key, method in (("fresh", "set_fresh_sensor"), ("reported_match", "set_match_sensor"),
+                                ("external_reported_match", "set_external_match_sensor")):
                 if key in ext:
                     entity = await binary_sensor.new_binary_sensor(ext[key])
                     cg.add(getattr(controller, method)(entity))
