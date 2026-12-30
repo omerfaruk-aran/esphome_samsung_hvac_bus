@@ -17,7 +17,11 @@ uart:
   baud_rate: 9600
   parity: EVEN
 
+logger:
+  level: DEBUG
+
 samsung_ac:  
+  debug_log_diagnostics: true
   debug_log_messages: false
   debug_log_messages_raw: false
 
