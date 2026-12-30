@@ -358,8 +358,8 @@ Below tables show the available information from these files in a concise layout
 | 0x4149 | ENUM_IN_DIFFUSER_OPERATION_POWER | | | |
 | 0x4201 | VAR_IN_TEMP_TARGET_F | NASA_SET_TEMP     | Indoor unit set temperature  | if isEhsSetTempWaterOut (406F) ==1 , use value of variable waterOutSetTemp = 4247 |
 | 0x4202 | VAR_IN\*?? | | | |
-| 0x4203 | VAR\*IN_TEMP_ROOM_F  | NASA_CURRENT_TEMP | Room Temperature    | |
-| 0x4204 | VAR_IN\*?? | NASA\*MODIFIED_CURRENT_TEMP    | Temperature | |
+| 0x4203 | VAR\*IN_TEMP_ROOM_F  | NASA_CURRENT_TEMP | Room Temperature    | Model-specific F1/F2 external-reference experiment: on the AJ052TXJ3KG/EU heating installation, three release Responses echoed the previous temperature rather than the release marker; later notifications returned to the observed internal reading. See [raw captures in draft PR #406](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8234399993). No generic release or safe fallback is established; the experimental sender is not a released feature. |
+| 0x4204 | VAR_IN\*?? | NASA\*MODIFIED_CURRENT_TEMP    | Temperature | Reported room/control temperature; not proof of the physical sensor selected. [Two units in another installation](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222905249) often reported about 3 K below 0x4203; compensation and model-specific behavior remain under investigation. |
 | 0x4205 | VAR_IN_TEMP_EVA_IN_F | NASA_EVA_IN_TEMP  | Indoor Eva In Temperature  | |
 | 0x4206 | VAR_IN_TEMP_EVA_OUT_F  | NASA_EVA_OUT_TEMP | Indoor Eva Out Temperature | |
 | 0x4207 | VAR_IN_TEMP_ELECTRIC_HEATER_F   | | Electric heater temperature value   | |
