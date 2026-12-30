@@ -103,6 +103,9 @@ samsung_ac:
   # Optional passive NASA_DIAG records (requires DEBUG logging; use for short captures).
   #debug_log_diagnostics: true
 
+  # Optional read-only generated NASA telemetry for configured indoor/outdoor units.
+  #telemetry: true
+
   # For half duplex RS485 board with DI, DE, RE, and RO pins, you have to control read/write with control pin
   # see https://microcontrollerslab.com/rs485-serial-communication-esp32-esp8266-tutorial/ for wiring
   #flow_control_pin: GPIO4

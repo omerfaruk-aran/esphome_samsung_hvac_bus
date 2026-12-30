@@ -524,7 +524,88 @@ namespace esphome
                         log_line(line + " name=indoor_error_history codes=" + *codes + " status=decoded confidence=documented");
             }
 
+            bool is_service_scalar(AddressClass source, uint16_t code)
+            {
+                switch (code)
+                {
+                case 0x4027:
+                case 0x4028:
+                case 0x4076:
+                case 0x4217:
+                case 0x4218:
+                    return source == AddressClass::Indoor;
+                case 0x8017:
+                case 0x8046:
+                case 0x8206:
+                case 0x8208:
+                case 0x821C:
+                case 0x8229:
+                case 0x822A:
+                case 0x822B:
+                case 0x822C:
+                case 0x822D:
+                case 0x82F5:
+                    return source == AddressClass::Outdoor;
+                default:
+                    return false;
+                }
+            }
         } // namespace
+
+        std::optional<NasaServiceValue> decode_nasa_service_telemetry(const Packet &packet, std::size_t index)
+        {
+            if (packet.sa.channel == 0xff || packet.sa.address == 0xff || index >= packet.messages.size())
+                return std::nullopt;
+            const auto &message = packet.messages[index];
+            const auto code = static_cast<uint16_t>(message.messageNumber);
+            if (message.type == Structure)
+            {
+                if (code == 0x461E && has_valid_structure(packet, message))
+                    if (auto codes = indoor_error_history(packet, message.structure))
+                        return NasaServiceValue{std::move(*codes)};
+                return std::nullopt;
+            }
+            if (packet.command.dataType != DataType::Notification || !is_service_scalar(packet.sa.klass, code))
+                return std::nullopt;
+
+            const auto *descriptor = find_descriptor(code);
+            if (descriptor == nullptr || !matches_wire_type(*descriptor, message.type))
+                return std::nullopt;
+            const uint32_t raw = static_cast<uint32_t>(message.value) & (message.type == Enum ? 0xFF : 0xFFFF);
+            if (descriptor->marker == raw)
+                return std::nullopt;
+
+            switch (descriptor->conversion)
+            {
+            case Conversion::Enum:
+                if (const auto *name = find_enum_name(*descriptor, raw))
+                {
+                    if (code != 0x4076)
+                        return NasaServiceValue{raw == 1};
+                    return NasaServiceValue{std::string(name)};
+                }
+                break;
+            case Conversion::Unsigned:
+                // Use S-NET Pro 2's field-specific display ranges for HA only.
+                // Out-of-range values still appear unmodified in NASA_DIAG.
+                if (((code == 0x4217 || code == 0x4218) && raw > 3000) ||
+                    (code >= 0x8229 && code <= 0x822D && raw > 10000))
+                    return std::nullopt;
+                return NasaServiceValue{static_cast<float>(raw)};
+            case Conversion::SignedTenths:
+            {
+                const auto tenths = signed_word(raw);
+                if (code == 0x821C && (tenths < -410 || tenths > 1500))
+                    return std::nullopt;
+                return NasaServiceValue{tenths / 10.0f};
+            }
+            case Conversion::OverloadCountStatus:
+                return NasaServiceValue{overload_count_status(raw)};
+            default:
+                break;
+            }
+            return std::nullopt;
+        }
 
         std::string format_nasa_diagnostic_scalar(const Packet &packet, const MessageSet &message, std::size_t index)
         {
