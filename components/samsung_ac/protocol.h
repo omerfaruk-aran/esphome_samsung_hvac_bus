@@ -22,6 +22,16 @@ namespace esphome
             CmdF3 = 3,
         };
         extern NonNasaPowerSource non_nasa_power_source;
+
+        // How the power of a Non-NASA outdoor unit is divided over its indoor units (an estimate)
+        enum class NonNasaPowerSplit : uint8_t
+        {
+            Off = 0,      // no split
+            Capacity = 1, // by the capacity each indoor unit asks for (Cmd40)
+            Valve = 2,    // by the opening of each unit's expansion valve (CmdF1)
+            Heat = 3,     // by coil temperature against room temperature, times fan speed (Cmd2F, Cmd23)
+        };
+        extern NonNasaPowerSplit non_nasa_power_split;
         // Mains voltage for the power estimate from the CmdF3 current
         extern float non_nasa_mains_voltage;
         // Let the energy follow the unit's own counter (CmdC5) where the unit has one

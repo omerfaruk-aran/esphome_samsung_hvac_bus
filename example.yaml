@@ -73,6 +73,10 @@ samsung_ac:
   # the indoor unit's state instead of power and no CmdA5: auto leaves that Cmd8D out and uses
   # CmdF3. If your power readings make no sense, name the source here.
   #non_nasa_power_source: auto
+  # (Non-NASA only, experimental) Divide the outdoor power over the indoor units: none (default),
+  # capacity, valve or heat. An ESTIMATE of each unit's share, published in W as custom sensor
+  # 0xFFF0 of every indoor unit (see the indoor device below and the wiki, "Power per indoor unit").
+  #non_nasa_power_split: capacity
   # (Non-NASA only) Mains voltage in V for the CmdF3 power estimate. Default 230.
   #non_nasa_mains_voltage: 230
   # (Non-NASA only) Some single splits count their own energy in steps of 0.1 kWh (CmdC5, the figure
@@ -280,6 +284,21 @@ samsung_ac:
           type: binary
           device_class: heat
           entity_category: diagnostic
+
+        # Non-NASA multi split with non_nasa_power_split: this unit's share of the outdoor power.
+        # An integration sensor on top of it gives estimated energy, not a separate measurement:
+        #   sensor:
+        #     - platform: integration
+        #       name: "Kitchen estimated energy"
+        #       sensor: kitchen_estimated_power
+        #       time_unit: h
+        #       unit_of_measurement: Wh
+        # - name: "Kitchen estimated power"
+        #   id: kitchen_estimated_power
+        #   message: 0xFFF0
+        #   unit_of_measurement: W
+        #   device_class: power
+        #   state_class: measurement
 
         # Non-NASA units publish more readings this way, for example the filter run time in
         # hours. The wiki page "NonNASA Protocol Notes" lists the numbers.
