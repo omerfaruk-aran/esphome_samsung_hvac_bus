@@ -1,0 +1,146 @@
+# Multi split with four indoor units, heating, compressor running.
+outdoor: AJ080RCJ4EG (address c8, distribution board cc)
+indoor: 4 x AR09RXWXCWKNEU (addresses 00 to 03)
+source: log of 2026-12-24, neutrinus
+checked: power and energy against a MID sub-meter; temperatures, humidity, mode and fan against the remote and the room
+
+# What marks this dialect: power comes in a5, the DC link voltage in f3, there is no 8d and the
+# energy counter c5 stays at 0. The board cc reports the pipe temperatures of the ports.
+
+# state of an indoor unit: set and room temperature in whole degrees, mode, fan
+3200c8204b4f55fd811c00568f34
+    00 eva_in_temperature = 30
+    00 eva_out_temperature = 31
+    00 target_temperature = 20
+    00 room_temperature = 24
+    00 power = on
+    00 mode = heat
+    00 fan = high
+3201c8204a51550001000056f034
+    01 eva_in_temperature = 30
+    01 eva_out_temperature = 31
+    01 target_temperature = 19
+    01 room_temperature = 26
+    01 power = off
+    01 mode = heat
+    01 fan = auto
+3202c8204b5055fd811000569e34
+    02 eva_in_temperature = 30
+    02 eva_out_temperature = 31
+    02 target_temperature = 20
+    02 room_temperature = 25
+    02 power = on
+    02 mode = heat
+    02 fan = high
+3203c8204a52560001100055e134
+    03 eva_in_temperature = 31
+    03 eva_out_temperature = 30
+    03 target_temperature = 19
+    03 room_temperature = 27
+    03 power = off
+    03 mode = heat
+    03 fan = auto
+# room and pipe temperatures in 0.1 degrees
+3200c82f00e600f3012f0136eb34
+    00 room_temperature = 24.3
+    00 eva_in_temperature = 30.3
+    00 eva_out_temperature = 31
+3201c82f00dc0109013301363734
+    01 room_temperature = 26.5
+    01 eva_in_temperature = 30.7
+    01 eva_out_temperature = 31
+3202c82f00e600f801330138f034
+    02 room_temperature = 24.8
+    02 eva_in_temperature = 30.7
+    02 eva_out_temperature = 31.2
+3203c82f00dc010f013701323334
+    03 room_temperature = 27.1
+    03 eva_in_temperature = 31.1
+    03 eva_out_temperature = 30.6
+# capacity code of the indoor unit and the level it asks for
+3200c84020000000601b00459634
+    00 0x4009 = 27
+    00 0x400B = 5
+3201c84020000000601b00409234
+    01 0x4009 = 27
+    01 0x400B = 0
+3202c84020000000601b00409134
+    02 0x4009 = 27
+    02 0x400B = 0
+3203c84020000000601b00409034
+    03 0x4009 = 27
+    03 0x400B = 0
+# indoor fan speed
+3200c8230000005900000003b134
+    00 0x2307 = 890
+3201c8230000000000000003e934
+    01 0x2307 = 0
+3202c8230000003300000003d934
+    02 0x2307 = 510
+3203c8230000000000000003eb34
+    03 0x2307 = 0
+# relative humidity
+3200c82400000000002d0000c134
+    00 0x4038 = 45
+3201c82400000000002e0000c334
+    01 0x4038 = 46
+3202c8240000000000300000de34
+    02 0x4038 = 48
+3203c8240000000000290000c634
+    03 0x4038 = 41
+# filter run time (page 2)
+3200c81c026e5af9002710002c34
+    00 0x1C29 = 1000
+3201c81c026e5c5b000032008c34
+    01 0x1C29 = 5
+3202c81c026e5d1e00271000ce34
+    02 0x1C29 = 1000
+3203c81c026e5b7e00271000a934
+    03 0x1C29 = 1000
+# error history (page 7)
+3200c81c07016101610559008f34
+    00 0x1C75 = 161
+    00 0x1C77 = 161
+    00 0x1C79 = 559
+# error history (page 8)
+3200c81c0801610000000161dc34
+    00 0x1C85 = 161
+    00 0x1C8A = 161
+# rated capacity (logged, not published)
+3200c82802001900200e0e06dd34
+# outdoor temperature
+32c800c08a0084003a0056355f34
+    c8 outdoor_temperature = 3
+# outdoor state and error code
+32c800f0002121213e4000006734
+    c8 error_code = 0
+# expansion valves
+32c801f100aa005000500050c234
+    c8 0xF104 = 170
+    c8 0xF106 = 80
+    c8 0xF108 = 80
+    c8 0xF10A = 80
+# compressor current, DC link voltage, capacity asked for
+32c801f32e16048129a01a001434
+    c8 outdoor_current = 41
+    c8 outdoor_voltage = 320
+    c8 0xF305 = 22
+    c8 outdoor_power = 943
+# power in W
+32c801a5ffffffff03d10000be34
+    c8 outdoor_power = 977
+# energy counter of the unit, byte 6 in 0.1 kWh
+32c800c500000000000000000d34
+# pipe temperatures at the ports
+32ccc81601200125011600c3c334
+    cc 0x1604 = 28.8
+    cc 0x1606 = 29.3
+    cc 0x1608 = 27.8
+    cc 0x160A = 19.5
+32ccc817fe0c012301110124f634
+    cc 0x1706 = 29.1
+    cc 0x1708 = 27.3
+    cc 0x170A = 29.2
+# pipe temperature at the ports
+32ccc8180124fe0c00000000cb34
+    cc 0x1804 = 29.2

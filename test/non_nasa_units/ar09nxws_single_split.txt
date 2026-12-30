@@ -1,0 +1,74 @@
+# Single split, heating, compressor running, about 4 minutes after a cold start.
+outdoor: not known (address c8), rated 2.5 kW cooling / 3.2 kW heating
+indoor: AR09NXWSAURNEU (address 00), option code 3 is 035248-10353F-200000-300001
+source: log of 2026-12-23, Gioway
+checked: mode, set temperature and fan against the commands sent; outdoor temperature against a weather station (9.0); filter hours by their rate and by resets; current and power against the house meter in another run
+
+# Same dialect as ar12rxwx_single_split.txt: 8d carries temperatures and no power, no a5,
+# f3 has the current but 0 in the voltage byte, the DC link voltage is in f4, c5 counts the energy.
+
+# state of the indoor unit
+3200c8204f4a58f8810c00599934
+    00 target_temperature = 24
+    00 room_temperature = 19
+    00 power = on
+    00 mode = heat
+    00 fan = auto
+# room and pipe temperatures in 0.1 degrees
+3200c82f010e00be014c01594334
+    00 room_temperature = 19
+    00 eva_in_temperature = 33.2
+    00 eva_out_temperature = 34.5
+# capacity code and level asked for
+3200c84020000000601b00479434
+    00 0x4009 = 27
+# indoor fan speed
+3200c82300000064000000008f34
+# no humidity reading on this unit
+3200c8240000000000000000ec34
+# filter run time (page 2), before the filter was reset
+3200c81c020000000015c2000134
+    00 0x1C29 = 557
+# rated capacity and option code 3 (logged, not published)
+3200c82802001900200e0e06dd34
+3200c82803353f5248000000f334
+3200c8280053420853f300035a34
+3200c8280100000000100003f234
+# outdoor temperature
+32c800c08a0084003f005b395b34
+    c8 outdoor_temperature = 8
+# outdoor state and error code
+32c800f0003c3c3c4e4000000a34
+    c8 error_code = 0
+# expansion valve
+32c800f100be3c00100000802b34
+# status variant of 8d: temperatures, no power
+32c8f08d81000000be015900d234
+    c8 outdoor_power none
+    c8 outdoor_voltage none
+    c8 outdoor_current none
+32c8008d81000000be0159002234
+    c8 outdoor_power none
+    c8 outdoor_voltage none
+    c8 outdoor_current none
+# compressor current, no voltage
+32c800f3461b013b1f0000004334
+    c8 outdoor_current = 31
+    c8 outdoor_power = 713
+    c8 outdoor_voltage none
+# DC link voltage
+32c800f44200a30400000000d934
+    c8 outdoor_voltage = 326
+# energy counter, still 0 (first 0.1 kWh not reached yet)
+32c800c500000000000000000d34
+# other frames of the same log
+32c800f50f0f645055360c2c4a34
+32c800f80278a0a007007b172134
+32c800c100be6000ff0000ffd734
+32c800c260000000000000006a34
+32c800c30000004f001000005434
+32c800e60203741b171117005134
+32c800ef2f3b011f00013f001334
+32c800a90000008f01000000ef34
+3200c8210300004700000000ad34
+3200c8efff095e00000000008f34

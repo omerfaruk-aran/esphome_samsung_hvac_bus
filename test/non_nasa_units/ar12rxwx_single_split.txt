@@ -1,0 +1,73 @@
+# Single split, heating, compressor running.
+outdoor: AR12RXWXCWKX/EU (address c8)
+indoor: AR12RXWXCWKNEU (address 00)
+source: log of 2026-12-24, neutrinus
+checked: power and energy against a MID sub-meter; temperatures, humidity, mode and fan against the remote and the room
+
+# What marks this dialect: 8d carries temperatures and no power, there is no a5, f3 has the
+# current but 0 in the voltage byte, the DC link voltage is in f4, and c5 counts the energy.
+# Only the first valve of f1 exists.
+
+# state of an indoor unit: set and room temperature in whole degrees, mode, fan
+3200c8204a4c51f8810c00519b34
+    00 eva_in_temperature = 26
+    00 eva_out_temperature = 26
+    00 target_temperature = 19
+    00 room_temperature = 21
+    00 power = on
+    00 mode = heat
+    00 fan = auto
+# room and pipe temperatures in 0.1 degrees
+3200c82f00dc00d801040108ef34
+    00 room_temperature = 21.6
+    00 eva_in_temperature = 26
+    00 eva_out_temperature = 26.4
+# capacity code of the indoor unit and the level it asks for
+3200c84020000000601e00479134
+    00 0x4009 = 30
+    00 0x400B = 7
+# indoor fan speed
+3200c8230000005900000003b134
+    00 0x2307 = 890
+# relative humidity
+3200c82400000000002c0000c034
+    00 0x4038 = 44
+# filter run time (page 2)
+3200c81c026e54b6000032006834
+    00 0x1C29 = 5
+# error history (page 7)
+3200c81c07055405540554008234
+    00 0x1C75 = 554
+    00 0x1C77 = 554
+    00 0x1C79 = 554
+# error history (page 8)
+3200c81c0801010000000101dc34
+    00 0x1C85 = 101
+    00 0x1C8A = 101
+# rated capacity (logged, not published)
+3200c82802002300230e0e06e434
+# outdoor temperature
+32c800c08a0084003b00503b5634
+    c8 outdoor_temperature = 4
+# outdoor state and error code
+32c800f0002d2d2d4f4000001a34
+    c8 error_code = 0
+# expansion valves
+32c800f1004d2d00500000808934
+    c8 0xF104 = 77
+# status variant of 8d: temperatures, no power. Nothing may be published from it
+32c8f08d81000000d8010800e534
+    c8 outdoor_power none
+    c8 outdoor_voltage none
+    c8 outdoor_current none
+# compressor current, DC link voltage, capacity asked for
+32c800f34e1e022f150000005334
+    c8 outdoor_current = 21
+    c8 0xF305 = 30
+    c8 outdoor_power = 347.76
+    c8 outdoor_voltage none
+# DC link voltage where f3 has none
+32c800f43f009a03000000009a34
+    c8 outdoor_voltage = 308
+# energy counter of the unit, byte 6 in 0.1 kWh
+32c800c500000600000000000b34
