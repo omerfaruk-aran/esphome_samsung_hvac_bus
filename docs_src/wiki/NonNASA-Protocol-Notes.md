@@ -271,9 +271,8 @@ software, next to what has been seen on real systems. The sections above are wri
 
 ### Where this comes from
 
-S-NET Pro 1.5.3 (2019), the service program for the older RS485 protocol, ships one rule file per
-product family. Each file names the fields of every message bit by bit. The lists below restate
-those definitions in the byte numbering used on this page (byte 0 is the start byte `32`, the data
+[S-NET Pro 1.5.3 (2019)](https://www.samsunghvac.com/Software-Downloads/SNET-Pro), the service program for the older RS485 protocol, ships one rule file per
+product family. Each file names the fields of every message bit by bit. The lists below paraphrase protocol field definitions in the byte numbering used on this page (byte 0 is the start byte `32`, the data
 are bytes 4 to 11). Nothing here was copied from a running unit unless a line says so.
 
 How sure each line is:

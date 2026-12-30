@@ -749,6 +749,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#dialects-seen-so-far" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dialects seen so far
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#single-split" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -800,6 +811,167 @@
       
     </span>
   </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#field-definitions-of-the-service-software" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Field definitions of the service software
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Field definitions of the service software">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#where-this-comes-from" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where this comes from
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#indoor-unit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Indoor unit
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Indoor unit">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#20-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        20 state
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#21-unit-information" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        21 unit information
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#40-capacity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        40 capacity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#28-installation-option-1c-history-2f-temperatures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        28 installation option, 1c history, 2f temperatures
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#outdoor-unit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outdoor unit
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Outdoor unit">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#c0-c1-c3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        c0, c1, c3
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#f0-inverter-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        f0 inverter state
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#f1-f2-f3-f4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        f1, f2, f3, f4
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#f8-software-versions-80-88" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        f8 software versions, 80, 88
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#controller" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Controller
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1179,6 +1351,8 @@ bus logs of two systems made in 2019, heating and cooling, in December 2026:</p>
 occurred). Both systems run behind one MID sub-meter, which was read alongside, see
 <a href="#checked-against-a-sub-meter">Checked against a sub-meter</a>. Treat it as a starting point and
 check it against your own logs. Corrections are welcome.</p>
+<p>What Samsung's own service software says about the same fields is in
+<a href="#field-definitions-of-the-service-software">Field definitions of the service software</a>.</p>
 <h2 id="frames">Frames<a class="headerlink" href="#frames" title="Permanent link">&para;</a></h2>
 <p>9600 baud, 8E1. Every message has 14 bytes:</p>
 <table>
@@ -1413,6 +1587,74 @@ All <em>inferred</em>:</p>
 </tr>
 </tbody>
 </table>
+<h2 id="dialects-seen-so-far">Dialects seen so far<a class="headerlink" href="#dialects-seen-so-far" title="Permanent link">&para;</a></h2>
+<p>The readings do not sit in the same place on every model, and the differences do not follow one
+switch: each message varies on its own. So the component decides per reading, from what a unit
+actually sends, and does not guess a protocol version from the model. What has been seen:</p>
+<table>
+<thead>
+<tr>
+<th>System</th>
+<th>Power</th>
+<th>Current</th>
+<th>DC link voltage</th>
+<th><code>8d</code></th>
+<th>Energy counter <code>c5</code></th>
+<th>Other</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Units the first decoder was written for</td>
+<td><code>8d</code></td>
+<td><code>8d</code></td>
+<td><code>8d</code></td>
+<td>power</td>
+<td>not known</td>
+<td></td>
+</tr>
+<tr>
+<td>Multi split AJ080RCJ4EG, 4 x AR09RXWXCWKNEU</td>
+<td><code>a5</code></td>
+<td><code>f3</code> byte 8</td>
+<td><code>f3</code> byte 9</td>
+<td>not sent</td>
+<td>stays 0</td>
+<td>board <code>cc</code> with port temperatures</td>
+</tr>
+<tr>
+<td>Single split AR12RXWXCWKNEU / AR12RXWXCWKX</td>
+<td>estimate from <code>f3</code></td>
+<td><code>f3</code> byte 8</td>
+<td><code>f4</code> byte 6 (<code>f3</code> byte 9 is 0)</td>
+<td>temperatures</td>
+<td>counts</td>
+<td>one valve in <code>f1</code></td>
+</tr>
+<tr>
+<td>Single split AR09NXWSAURNEU (reported)</td>
+<td>estimate from <code>f3</code></td>
+<td><code>f3</code> byte 8</td>
+<td><code>f4</code> byte 6 (<code>f3</code> byte 9 is 0)</td>
+<td>temperatures</td>
+<td>counts</td>
+<td>no humidity in <code>24</code>; filter reset confirmed</td>
+</tr>
+<tr>
+<td>Single split, outdoor RC071DHXEA, indoor 7.1 kW (reported)</td>
+<td>estimate from <code>f3</code></td>
+<td><code>f3</code> byte 8</td>
+<td><code>f4</code> byte 6 (<code>f3</code> byte 9 is a flag: 0 in standby, 1 while the inverter is powered)</td>
+<td>temperatures</td>
+<td>0 in a short run</td>
+<td><code>2f</code> carries the same pipe temperature twice; no humidity in <code>24</code>; inverter disconnected in standby</td>
+</tr>
+</tbody>
+</table>
+<p>Frames of the systems in this table, with the values they give, are kept in <code>test/non_nasa_units/</code>
+and replayed by the tests. Frames of other models are welcome: the README in that folder says how
+to add a file. Software versions are not decoded yet; the option codes and the rated capacity that
+the component logs at start-up (see Identification) are the best label for a system so far.</p>
 <h2 id="single-split">Single split<a class="headerlink" href="#single-split" title="Permanent link">&para;</a></h2>
 <p>Seen on the second system (indoor unit at address <code>00</code>, outdoor unit <code>c8</code>): thirteen minutes of
 cooling at 44 to 72 Hz, eleven hours of heating at 43 to 47 Hz, two hours at up to 81 Hz, several
@@ -1612,6 +1854,496 @@ they were (discussion #78). <code>samsung_ac</code> does not send this bit. Not 
 </ul>
 <p>Pressing any button on the infrared remote makes the unit take over the remote's whole state (set
 temperature, fan, mode), so a remote can undo changes made over the bus.</p>
+<h2 id="field-definitions-of-the-service-software">Field definitions of the service software<a class="headerlink" href="#field-definitions-of-the-service-software" title="Permanent link">&para;</a></h2>
+<p>This section lists what the fields of the Non-NASA messages mean according to Samsung's own service
+software, next to what has been seen on real systems. The sections above are written from bus logs.</p>
+<h3 id="where-this-comes-from">Where this comes from<a class="headerlink" href="#where-this-comes-from" title="Permanent link">&para;</a></h3>
+<p><a href="https://www.samsunghvac.com/Software-Downloads/SNET-Pro">S-NET Pro 1.5.3 (2019)</a>, the service program for the older RS485 protocol, ships one rule file per
+product family. Each file names the fields of every message bit by bit. The lists below paraphrase protocol field definitions in the byte numbering used on this page (byte 0 is the start byte <code>32</code>, the data
+are bytes 4 to 11). Nothing here was copied from a running unit unless a line says so.</p>
+<p>How sure each line is:</p>
+<ul>
+<li><strong>seen</strong>: the field behaves as described in logs of an AJ080RCJ4EG multi split with four
+  AR09RXWXCWKNEU or of an AR12RXWXCWKNEU single split (one night of each, about 1.2 million frames).</li>
+<li><strong>defined</strong>: the rule files say so; not checked against a unit.</li>
+<li><strong>differs</strong>: the rule files say so, the units above do something else.</li>
+</ul>
+<p>The program does not detect a dialect. A technician picks the product family by hand, and the same
+message number can hold different fields in different families. Families that matter for split and
+multi split units on F1/F2: <em>RAC Inverter 485</em>, <em>Single Inverter</em>, <em>Single Inverter (2011)</em>,
+<em>Single Non-Inverter</em>, <em>FJM</em>, <em>FJM+</em>, <em>FJM2</em>, <em>Super FJM</em>. The indoor unit messages are shared by
+all of them. Units from 2019 mix these definitions (the single split above has the <code>f3</code> of <em>RAC
+Inverter 485</em> and the <code>f4</code> of <em>Single Inverter (2011)</em>) and send messages that no rule file has
+(<code>8d</code>, <code>a5</code>, <code>c5</code>). That is why this component decides per reading and not per family.</p>
+<p>Temperatures written as "minus 55" are one byte holding the temperature in °C plus 55.</p>
+<h3 id="indoor-unit">Indoor unit<a class="headerlink" href="#indoor-unit" title="Permanent link">&para;</a></h3>
+<h4 id="20-state"><code>20</code> state<a class="headerlink" href="#20-state" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th>Byte</th>
+<th>Field</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4</td>
+<td>bit <code>80</code>: the unit is set to Fahrenheit; low 7 bits: set temperature, minus 55</td>
+<td>seen (Celsius only)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>room temperature, minus 55</td>
+<td>seen</td>
+</tr>
+<tr>
+<td>6</td>
+<td>indoor coil inlet, minus 55</td>
+<td>seen</td>
+</tr>
+<tr>
+<td>7</td>
+<td>upper 5 bits: swing, 26 vertical, 27 horizontal, 28 both, 31 stopped; low 3 bits: fan, 0 auto, 2 low, 4 middle, 5 high, 6 "fresh" (natural wind)</td>
+<td>seen</td>
+</tr>
+<tr>
+<td>8</td>
+<td>mask: <code>80</code> on, <code>40</code> high load, <code>20</code> auto, <code>10</code> defrost, <code>08</code> fan, <code>04</code> dry, <code>02</code> cool, <code>01</code> heat</td>
+<td>seen: <code>81</code> heat, <code>82</code> cool, <code>84</code> dry, <code>a2</code> auto while cooling; <code>10</code> and <code>40</code> not seen</td>
+</tr>
+<tr>
+<td>9</td>
+<td>load mask: <code>80</code> start delay released, <code>40</code> master, <code>20</code> shortened time, <code>10</code> filter, <code>08</code> and <code>04</code> compressor wanted, <code>02</code> four-way valve, <code>01</code> outdoor fan</td>
+<td>seen: <code>0c</code> while the room calls for heat or cold; <code>10</code> on exactly the units that showed the filter sign</td>
+</tr>
+<tr>
+<td>10</td>
+<td>indoor error mask: <code>80</code> coil outlet sensor, <code>40</code> loading failure, <code>20</code> expansion valve stuck open, <code>10</code> float switch, <code>08</code> communication, <code>04</code> fan, <code>02</code> coil sensor, <code>01</code> room sensor</td>
+<td>defined (always 0 in the logs)</td>
+</tr>
+<tr>
+<td>11</td>
+<td>indoor coil outlet, minus 55</td>
+<td>seen</td>
+</tr>
+</tbody>
+</table>
+<h4 id="21-unit-information"><code>21</code> unit information<a class="headerlink" href="#21-unit-information" title="Permanent link">&para;</a></h4>
+<p>Byte 7, low 6 bits, is a sub-page; the unit cycles through them.</p>
+<table>
+<thead>
+<tr>
+<th>Sub-page</th>
+<th>Field</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>any</td>
+<td>byte 4: protection and setting flags, low 3 bits: control level (which controller has priority); byte 6: group address (two nibbles)</td>
+<td>defined</td>
+</tr>
+<tr>
+<td>0</td>
+<td>software of the indoor unit: bytes 8-9 database code; byte 10 high nibble year, low nibble month; byte 11 upper 5 bits day, low 3 bits revision</td>
+<td>seen as data: all five AR..RXWX units send <code>93 4a 82 08</code> (year 8, month 2, day 1)</td>
+</tr>
+<tr>
+<td>1, 2, 3</td>
+<td>product option code, two digits per byte with the low nibble first</td>
+<td>seen, see Identification in the protocol notes</td>
+</tr>
+<tr>
+<td>3</td>
+<td>byte 10: kind of indoor unit: 10-19 wall mounted, 30-39 1-way, 40-49 2-way, 50 4-way, 60-69 duct, 70-79 ceiling, 80-89 console</td>
+<td>defined</td>
+</tr>
+<tr>
+<td>4</td>
+<td>bytes 8-9: software options K1 to K12, one bit each</td>
+<td>defined</td>
+</tr>
+<tr>
+<td>5</td>
+<td>bytes 8-9: error code of the indoor unit</td>
+<td>defined (0 in the logs)</td>
+</tr>
+<tr>
+<td>9, 10, 11, 12</td>
+<td>serial number, four characters per sub-page</td>
+<td>defined; the units above send sub-pages 0 to 8 only</td>
+</tr>
+</tbody>
+</table>
+<h4 id="40-capacity"><code>40</code> capacity<a class="headerlink" href="#40-capacity" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th>Byte</th>
+<th>Field</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4-5</td>
+<td>low 13 bits: expansion valve of the indoor unit</td>
+<td>defined (units without one send 0)</td>
+</tr>
+<tr>
+<td>9</td>
+<td>capacity code; the rule files give kW = code / 8.6</td>
+<td>seen: 27 (3.1 kW) on AR09, 30 (3.5 kW) on AR12, 61 (7.1 kW) on a unit rated 7.1 kW; the code falls in WindFree cooling</td>
+</tr>
+<tr>
+<td>10</td>
+<td>discharge air temperature of the indoor unit</td>
+<td>defined</td>
+</tr>
+<tr>
+<td>11</td>
+<td>low nibble: heat demand of the room ("delta Q")</td>
+<td>seen: 7 or 3 full demand, 5 and 4 reduced, 0 none</td>
+</tr>
+</tbody>
+</table>
+<h4 id="28-installation-option-1c-history-2f-temperatures"><code>28</code> installation option, <code>1c</code> history, <code>2f</code> temperatures<a class="headerlink" href="#28-installation-option-1c-history-2f-temperatures" title="Permanent link">&para;</a></h4>
+<ul>
+<li><code>28</code>: byte 11 is the kind of option code (2 = installation option), byte 4 the page; pages 0 and 1
+  hold the digits, two per byte with the low nibble first. <em>seen</em></li>
+<li><code>1c</code>: byte 4 is the page. Page 7: error history 1 to 3 in bytes 5-6, 7-8, 9-10. Page 8: error
+  history 4 in bytes 5-6 and 5 in bytes 10-11. <em>seen</em> (the codes are decimal numbers in BCD, <code>05 54</code>
+  is E554)</li>
+<li><code>2f</code>: the rule files name only bytes 8-9, "coil middle", in 0.1 °C. <em>seen</em>: bytes 6-7 room,
+  8-9 and 10-11 two coil temperatures in 0.1 °C.</li>
+</ul>
+<h3 id="outdoor-unit">Outdoor unit<a class="headerlink" href="#outdoor-unit" title="Permanent link">&para;</a></h3>
+<h4 id="c0-c1-c3"><code>c0</code>, <code>c1</code>, <code>c3</code><a class="headerlink" href="#c0-c1-c3" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Byte</th>
+<th>Field</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>c0</code></td>
+<td>4</td>
+<td>low 2 bits: 0 stopped, 1 cooling, 2 heating</td>
+<td>seen</td>
+</tr>
+<tr>
+<td><code>c0</code></td>
+<td>5</td>
+<td>error mask: <code>01</code> outdoor sensor, <code>02</code> discharge sensor, <code>04</code> condenser sensor, more bits per family</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>c0</code></td>
+<td>6</td>
+<td>loads: <code>80</code> four-way valve, <code>20</code> hot gas valve, <code>04</code> compressor</td>
+<td>seen (<code>80</code>, <code>04</code>)</td>
+</tr>
+<tr>
+<td><code>c0</code></td>
+<td>8</td>
+<td>outdoor temperature, minus 55</td>
+<td>seen</td>
+</tr>
+<tr>
+<td><code>c0</code></td>
+<td>9</td>
+<td>condenser middle, minus 55 (<em>RAC Inverter 485</em>)</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>c0</code></td>
+<td>10</td>
+<td>discharge temperature, minus 55</td>
+<td>seen</td>
+</tr>
+<tr>
+<td><code>c0</code></td>
+<td>11</td>
+<td>condenser outlet, minus 55</td>
+<td>seen</td>
+</tr>
+<tr>
+<td><code>c1</code></td>
+<td>4-5</td>
+<td>expansion valve</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>c1</code></td>
+<td>8</td>
+<td>compressor sump or overload protector temperature, minus 55</td>
+<td>seen on the multi split; the single split sends <code>ff</code></td>
+</tr>
+<tr>
+<td><code>c1</code></td>
+<td>9</td>
+<td>suction temperature, minus 55 (<em>RAC Inverter 485</em>)</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>c1</code></td>
+<td>10, 11</td>
+<td>low and high pressure in 0.1 kgf/cm², the high one plus 16 (<em>RAC Inverter 485</em>)</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>c3</code></td>
+<td>7</td>
+<td>outdoor fan step</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>c3</code></td>
+<td>8</td>
+<td>second outdoor fan in 10 rpm (<em>RAC Inverter 485</em>)</td>
+<td>defined</td>
+</tr>
+</tbody>
+</table>
+<h4 id="f0-inverter-state"><code>f0</code> inverter state<a class="headerlink" href="#f0-inverter-state" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th>Byte</th>
+<th>Field</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4</td>
+<td>protection control: <code>80</code> freeze, <code>40</code> overload (heating), <code>20</code> defrost, <code>10</code> discharge temperature, <code>08</code> total current</td>
+<td>defined (no protection event in the logs)</td>
+</tr>
+<tr>
+<td>5, 6, 7</td>
+<td>ordered, target and current compressor frequency in Hz</td>
+<td>seen</td>
+</tr>
+<tr>
+<td>8</td>
+<td>outdoor fan in 10 rpm</td>
+<td>seen</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>80</code> power factor correction on, <code>40</code> four-way valve; next 2 bits: outdoor fan off, low, high</td>
+<td>seen: <code>40</code> in heating; <code>80</code> never set on either system</td>
+</tr>
+<tr>
+<td>10-11</td>
+<td>error code, 16 bit</td>
+<td>seen (E554 as <code>02 2a</code>)</td>
+</tr>
+</tbody>
+</table>
+<h4 id="f1-f2-f3-f4"><code>f1</code>, <code>f2</code>, <code>f3</code>, <code>f4</code><a class="headerlink" href="#f1-f2-f3-f4" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Byte</th>
+<th>Field</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>f1</code></td>
+<td>4-5, 6-7, 8-9, 10-11</td>
+<td>expansion valves 1 to 4 in steps</td>
+<td>seen (multi split: ports A to D; single split: the first only)</td>
+</tr>
+<tr>
+<td><code>f2</code></td>
+<td>4-5</td>
+<td>a fifth expansion valve (<em>FJM2</em>)</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>f2</code></td>
+<td>5, 6, 7, 10</td>
+<td>condenser temperature, discharge temperature, current in 0.1 A, overload protector (<em>RAC Inverter 485</em>)</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td>4</td>
+<td>highest frequency allowed for the running combination</td>
+<td>seen</td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td>5</td>
+<td>sum of the capacity the indoor units ask for</td>
+<td>seen</td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td>6</td>
+<td>upper 3 bits: frequency <code>80</code> held, <code>40</code> being lowered, <code>20</code> slowed; low 5 bits: operating state (below)</td>
+<td>seen on the multi split: 1 stopped, 2 at start, 4 running. The single split shows 2 while running: its family numbers the states differently</td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td>7</td>
+<td>target discharge temperature, minus 55</td>
+<td>defined (the values are plausible in the logs)</td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td>8</td>
+<td>current in 0.1 A</td>
+<td>seen, checked against a meter</td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td>9</td>
+<td>DC link voltage in 2 V (<em>FJM2</em>, <em>Single Inverter</em>); not defined for <em>RAC Inverter 485</em></td>
+<td>seen on the multi split; 0 on single splits, and a 0/1 flag on an RC071DHXEA</td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td>10</td>
+<td>counter of the three minute restart delay</td>
+<td>seen changing on the multi split, always 0 on the single split</td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td>11</td>
+<td><code>01</code> cold draft prevention off, <code>02</code> speed fan wanted</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>f4</code></td>
+<td>4</td>
+<td>heat sink temperature, minus 55 (<em>Single Inverter (2011)</em>)</td>
+<td>defined (the values are plausible on the single split)</td>
+</tr>
+<tr>
+<td><code>f4</code></td>
+<td>5</td>
+<td>DC link voltage of three-phase units, 2 V per count plus 510</td>
+<td>defined</td>
+</tr>
+<tr>
+<td><code>f4</code></td>
+<td>6</td>
+<td>DC link voltage in 2 V</td>
+<td>seen on two single splits</td>
+</tr>
+<tr>
+<td><code>f4</code></td>
+<td>7</td>
+<td>current in 0.1 A</td>
+<td>differs: whole amperes on the single split</td>
+</tr>
+<tr>
+<td><code>f4</code></td>
+<td>8-9</td>
+<td>high pressure</td>
+<td>defined</td>
+</tr>
+</tbody>
+</table>
+<p>Operating states in <code>f3</code> byte 6 (<em>FJM2</em>): 0 start prohibited, 1 off, 2 safety start, 3 stasis,
+4 normal, 5 defrost, 6 non-stop defrost, 7 pump down, 8 compressor down, 9 EER test, 10 line jig,
+11 test operation, 12 remote test, 13 rated operation, 14 PC test, 15 pipe check, 16 refrigerant
+charging, 17 refrigerant recovery.</p>
+<h4 id="f8-software-versions-80-88"><code>f8</code> software versions, <code>80</code>, <code>88</code><a class="headerlink" href="#f8-software-versions-80-88" title="Permanent link">&para;</a></h4>
+<ul>
+<li><code>f8</code>, byte 4 is the page. Page 1, main processor: bytes 5-6 upper 12 bits database code, next
+  nibble a revision letter (0 = A); byte 7 year and month (one nibble each); byte 8 day (two
+  digits); byte 10 capacity; byte 11 model group and refrigerant. Page 2, inverter processor: the
+  same layout in bytes 5 to 8, and the date of the EEPROM data in bytes 10-11 (year, month, day).
+  <em>seen as data</em>: the multi split sends <code>82 00 93 14</code> on page 1, read as code 2080 A of 2019-03-14;
+  the single split <code>78 b0 7b 06</code>, code 1931 A of 2017-11-06. The inverter page did not read as a
+  date on either unit.</li>
+<li><code>80</code> (<em>Single Inverter (2011)</em>): byte 4 low 3 bits outdoor mode (0 stopped, 1 cooling, 2 heating),
+  byte 5 operating state (0 off, 1 safety start, 2 normal, 3 oil balance, 4 oil recovery, 5 defrost,
+  10 test operation, 11 refrigerant charging, 16 pump down stop, 21 non-stop defrost, 23 rated
+  operation), byte 10 capacity. <em>defined</em></li>
+<li><code>88</code>: bytes 5-6 error code. <em>seen</em> on the single split while an error was active.</li>
+</ul>
+<h3 id="controller">Controller<a class="headerlink" href="#controller" title="Permanent link">&para;</a></h3>
+<p>The service program registers as controller <code>d0</code> and speaks to the outdoor unit <code>c8</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Frame (bytes 3 on)</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>d1 d2 00 ...</code></td>
+<td>register on the bus</td>
+</tr>
+<tr>
+<td><code>c6 00 d2 05 ...</code></td>
+<td>ask for control</td>
+</tr>
+<tr>
+<td><code>c6 00 00 ...</code></td>
+<td>answer to the outdoor unit's poll</td>
+</tr>
+<tr>
+<td><code>f3 01</code> to <code>f3 06</code></td>
+<td>ask for stored data (error history, report data); not used by this component</td>
+</tr>
+</tbody>
+</table>
+<p>Its command to an indoor unit is the <code>b0</code> this component sends:</p>
+<table>
+<thead>
+<tr>
+<th>Byte</th>
+<th>Field</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4</td>
+<td><code>1f</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>room temperature as the unit reports it in <code>20</code> byte 5 (an older code path sends <code>04</code>)</td>
+</tr>
+<tr>
+<td>6</td>
+<td>low 5 bits: set temperature; upper bits: fan, <code>00</code> auto, <code>40</code> low, <code>80</code> middle, <code>a0</code> high, <code>e0</code> natural wind</td>
+</tr>
+<tr>
+<td>7</td>
+<td>mode: 0 auto, 1 cool, 2 dry, 3 fan, 4 heat; 7, 15, 23, 31 and 79 are modes of ventilators</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>f0</code> on, <code>c0</code> off, plus <code>04</code>, or <code>06</code> for an individual command</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>21</code></td>
+</tr>
+</tbody>
+</table>
+<p>The program has no command for Quiet, WindFree, the display or the filter reset. The filter reset
+bit (<code>20</code> in byte 7) comes from the wired remote's protocol and was confirmed on hardware; see the
+protocol notes.</p>
+<p>The program can also write option codes into indoor units. Those messages are left out here on
+purpose: a wrong option code misconfigures the unit.</p>
 <h2 id="readings-available-as-custom-sensors">Readings available as custom sensors<a class="headerlink" href="#readings-available-as-custom-sensors" title="Permanent link">&para;</a></h2>
 <p><code>samsung_ac</code> publishes these readings as custom sensors (<code>custom_sensor:</code> with <code>message:</code>), under
 the number <code>(command &lt;&lt; 8) | byte</code>; the pages of <code>1c</code> use <code>0x1C00 | page &lt;&lt; 4 | byte</code>. All are
@@ -1678,7 +2410,7 @@ the number <code>(command &lt;&lt; 8) | byte</code>; the pages of <code>1c</code
 </tbody>
 </table>
 <p>The voltage sensor of the outdoor unit (<code>outdoor_voltage</code>) shows the DC link of the inverter. A
-single split that leaves it 0 in <code>f3</code> sends it in <code>f4</code> byte 6 (2 V per count), which is used as a fallback. An accepted power-carrying <code>8d</code> immediately takes precedence again.
+single split that leaves it 0 in <code>f3</code> sends it in <code>f4</code> byte 6 (2 V per count), which is used as a fallback. An accepted power-carrying <code>8d</code> immediately takes precedence again. A value below 100 V in <code>f3</code> is not taken for a voltage either: one single split (outdoor RC071DHXEA) sends 0 there in standby and 1 from the start of the compressor until its inverter is switched off again, which looks like an "inverter powered" flag. That unit disconnects its inverter in standby: its <code>f4</code> reads 12 V after a long stop, 332 V from the moment the compressor starts, about 316 V at 2.5 A, and it stays near 330 V for at least a minute after the stop before the capacitors discharge (76 to 78 V was seen on the way down).
 Board <code>cc</code> exists on multi splits only; add it as a device with <code>address: "cc"</code> to read its sensors.</p>
 
 
