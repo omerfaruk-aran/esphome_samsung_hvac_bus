@@ -51,6 +51,8 @@ jobs:
       run: pip install esphome
     - name: NASA tests
       run: sh test/test_nasa.sh
+    - name: NASA frame bounds tests
+      run: sh test/build_and_run.sh test/main_test_nasa_frame_bounds.cpp
     - name: NASA display tests
       run: sh test/build_and_run.sh test/main_test_nasa_display.cpp
     - name: Non-NASA queue tests
