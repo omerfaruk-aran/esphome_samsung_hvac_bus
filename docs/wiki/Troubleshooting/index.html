@@ -715,6 +715,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#nasa-service-telemetry-in-home-assistant" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NASA Service Telemetry in Home Assistant
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1258,6 +1269,27 @@ Field availability and meaning can vary by model. Do not infer refrigerant charg
 The fields do not establish which loads are included, the power averaging interval, or the energy counter reset policy.
 <code>0x4027</code> matches the filter warning on documented models. <code>0x4060</code> preset names depend on the model and controller.</p>
 <p>For the source of the decoded values, see the <a href="../nasa/samsung_nasa_protocol/">NASA protocol notes</a> and the <a href="https://github.com/pantherale0/pysamsungnasa/blob/931280c03c37c15144d6952035462eb77d7be302/info/snet/NASA.ptc">S-NET Pro 2 message dictionary</a>.</p>
+<h3 id="nasa-service-telemetry-in-home-assistant">NASA Service Telemetry in Home Assistant<a class="headerlink" href="#nasa-service-telemetry-in-home-assistant" title="Permanent link">&para;</a></h3>
+<p>Set <code>samsung_ac.telemetry: true</code> in your existing YAML to add these read-only diagnostic entities for configured NASA indoor and outdoor addresses.
+This works with <code>debug_log_diagnostics</code> off and sends no queries.
+Entities have no value until their unit reports a valid reading. A model may not report every field.
+New numeric entities publish at most once every 10 seconds. Explicitly configured sensors take precedence. This does not change legacy sensor message bindings.</p>
+<ul>
+<li>Indoor expansion valve position (<code>0x4217</code>, <code>0x4218</code>) uses the original counts, not a percentage of valve opening.</li>
+<li>Outdoor expansion valve position (<code>0x8229</code>–<code>0x822D</code>) uses original counts per channel. A channel number does not identify a room or indoor address.</li>
+<li>Indoor room sensor selection (<code>0x4076</code>) reports the configured source: indoor unit or wired controller. This does not change which temperature the integration uses.</li>
+<li>Hot-gas valve 1 drive (<code>0x8017</code>) reports an on/off signal, not physical valve position. Values other than <code>0</code> and <code>1</code> remain unmapped.</li>
+<li>Outdoor liquid line temperature (<code>0x821C</code>) uses tenths of a degree Celsius on the bus.</li>
+<li>Outdoor high and low pressures (<code>0x8206</code>, <code>0x8208</code>) use tenths of <code>kgf/cm²</code> on the bus, with no offset. They are not absolute-pressure or refrigerant-charge estimates.</li>
+<li>Outdoor test completion (<code>0x8046</code>) says whether the test completed, not whether it passed.</li>
+<li>Outdoor overload detection (<code>0x82F5</code>) shows the high-byte count and low-byte status as text. The status values have no assigned meanings.</li>
+<li>Indoor error history (<code>0x461E</code>) shows the last five-slot snapshot received in a valid indoor response or notification.
+  The slots appear as three-digit hexadecimal codes in payload order, as displayed by Samsung S-NET Pro 2.
+  The history does not identify empty slots, when errors occurred, or whether any error is active.</li>
+</ul>
+<p><code>NASA_DIAG</code> still preserves the raw values, including unrecognized states and the full error-history payload.
+Automatic EEV and liquid-line entities use the display ranges from Samsung S-NET Pro 2: 0–3000 indoor counts, 0–10000 outdoor counts, and −41 to 150 °C.
+These ranges are display rules, not fault thresholds.</p>
 <h2 id="identifying-indoor-device-addresses">Identifying Indoor Device Addresses<a class="headerlink" href="#identifying-indoor-device-addresses" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Monitor for Discovered Devices</strong><br />
