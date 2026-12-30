@@ -1,0 +1,17 @@
+# Regression for #458. First frame is synthetic; remaining frames were logged by Gioway.
+outdoor: unknown
+indoor: AR09NXWSAURNEU
+source: issue #458, first frame constructed, remaining frames logged
+
+32c8f08d0800000000000000bd34
+    c8 outdoor_current none
+    c8 outdoor_power none
+32c800f35a00001e000000007f34
+    c8 outdoor_current = 0
+    c8 outdoor_power = 0
+32c8f08d81000000be015900d234
+    c8 outdoor_current none
+    c8 outdoor_power none
+32c800f3461b013b1f0000004334
+    c8 outdoor_current = 31
+    c8 outdoor_power = 713

@@ -1080,7 +1080,8 @@ namespace esphome
                 // temperature in 0.1 degrees, bytes 6 and 11 always 0. Read as power that gives random
                 // figures. No sample of a Cmd8D with power was available to compare with, so only this
                 // pattern is taken as the other variant.
-                command8D.holds_power = !((data[4] & 0x07) != 0 && data[6] == 0 && data[11] == 0);
+                // Include the fan-only bit (0x08); otherwise a fan state can mask CmdF3 for three minutes.
+                command8D.holds_power = !((data[4] & 0x0F) != 0 && data[6] == 0 && data[11] == 0);
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdA5:
