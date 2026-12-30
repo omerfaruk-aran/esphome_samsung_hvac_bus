@@ -1,5 +1,6 @@
 #include "samsung_ac.h"
 #include "debug_mqtt.h"
+#include "protocol_nasa.h"
 #include "util.h"
 #include "log.h"
 #include <vector>
@@ -8,6 +9,11 @@ namespace esphome
 {
   namespace samsung_ac
   {
+    void Samsung_AC::set_device_address(const std::string &address)
+    {
+      Address::set_my_address(Address::parse(address));
+    }
+
     void Samsung_AC::setup()
     {
       if (debug_log_messages)
@@ -54,6 +60,7 @@ namespace esphome
           devices += ", ";
         devices += pair.second->address;
       }
+      LOGC("This device: %s", Address::get_my_address().to_string().c_str());
       LOGC("Configured devices: %s", devices.c_str());
 
       std::string knownIndoor, knownOutdoor, knownOther;
@@ -251,6 +258,9 @@ namespace esphome
       if (this->flow_control_pin_ != nullptr) {
         LOGD("switching flow_control_pin to write");
         this->flow_control_pin_->digital_write(true);
+        if (this->flow_control_tx_delay_ms_ > 0) {
+          delayMicroseconds(this->flow_control_tx_delay_ms_ * 1000U);
+        }
       }
     }
 

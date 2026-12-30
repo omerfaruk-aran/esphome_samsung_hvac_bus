@@ -479,6 +479,160 @@ void test_resend_carries_merged_state()
     assert(resent[0] == second[0]);
 }
 
+// Filter reset: the unit's current state with bit 0x20 added to the mode byte. Seen on an
+// AR09NXWSAURNEU: the unit answers with Cmd54 and its filter counter (Cmd1C page 2) returns to 0.
+static ProtocolRequest filter_reset_request()
+{
+    ProtocolRequest r;
+    r.filter_reset = true;
+    return r;
+}
+
+void test_filter_reset()
+{
+    cout << "test_filter_reset" << endl;
+    DebugTarget target;
+    reset(target);
+    test_process_data(cmd20(21, true, NonNasaMode::Heat, NonNasaFanspeed::Low), target);
+
+    publish(target, filter_reset_request());
+    proto()->protocol_update(&target);
+    assert(nonnasa_requests.size() == 1);
+
+    auto frames = poll(target);
+    assert(frames.size() == 1);
+    auto b = hex_to_bytes(frames[0]);
+    assert(b[7] == 0x24); // heat (4) with the filter reset bit
+    assert(b[12] == checksum(b));
+    auto c = decode_b0(frames[0]);
+    assert(c.power && c.temp == 21 && c.fan == 64); // state unchanged
+
+    // A Cmd20 with the same state does not confirm a reset: the request stays and is sent again
+    test_process_data(cmd20(21, true, NonNasaMode::Heat, NonNasaFanspeed::Low), target);
+    assert(nonnasa_requests.size() == 1);
+    advance(4600);
+    proto()->protocol_update(&target);
+    auto resent = poll(target);
+    assert(resent.size() == 1 && resent[0] == frames[0]);
+
+    test_process_data(cmd54_for(resent[0]), target);
+    assert(nonnasa_requests.empty());
+
+    // A command right after the acknowledgement does not repeat the reset
+    publish(target, temp_request(22));
+    proto()->protocol_update(&target);
+    auto next = poll(target);
+    assert(next.size() == 1);
+    assert(hex_to_bytes(next[0])[7] == 0x04);
+    assert(decode_b0(next[0]).temp == 22);
+    test_process_data(cmd54_for(next[0]), target);
+}
+
+// A filter reset pressed together with another change travels in the same control message.
+void test_filter_reset_with_change()
+{
+    cout << "test_filter_reset_with_change" << endl;
+    DebugTarget target;
+    reset(target);
+    test_process_data(cmd20(21, true, NonNasaMode::Heat, NonNasaFanspeed::Low), target);
+
+    publish(target, temp_request(23));
+    publish(target, filter_reset_request());
+    proto()->protocol_update(&target);
+    auto frames = poll(target);
+    assert(frames.size() == 1);
+    assert(hex_to_bytes(frames[0])[7] == 0x24);
+    assert(decode_b0(frames[0]).temp == 23);
+    test_process_data(cmd54_for(frames[0]), target);
+    assert(nonnasa_requests.empty());
+}
+
+// A reset that the unit never acknowledges: it is sent again three times, each time with the reset
+// bit and the state the unit reports at that moment, and then given up. Nothing else is ever sent.
+void test_filter_reset_unacknowledged()
+{
+    cout << "test_filter_reset_unacknowledged" << endl;
+    DebugTarget target;
+    reset(target);
+    test_process_data(cmd20(21, true, NonNasaMode::Heat, NonNasaFanspeed::Low), target);
+
+    publish(target, filter_reset_request());
+    proto()->protocol_update(&target);
+    auto frames = poll(target);
+    assert(frames.size() == 1);
+    assert(hex_to_bytes(frames[0])[7] == 0x24);
+    assert(decode_b0(frames[0]).temp == 21);
+
+    // Somebody sets 24 degrees with the remote while the reset is unanswered: the resend carries 24
+    test_process_data(cmd20(24, true, NonNasaMode::Heat, NonNasaFanspeed::Low), target);
+    size_t sent = 1;
+    for (int i = 0; i < 6; i++)
+    {
+        advance(4600);
+        proto()->protocol_update(&target);
+        for (const auto &frame : poll(target))
+        {
+            sent++;
+            auto c = decode_b0(frame);
+            assert(hex_to_bytes(frame)[7] == 0x24);
+            assert(c.power && c.temp == 24 && c.fan == 64);
+        }
+    }
+    assert(sent <= 4);
+    assert(nonnasa_requests.empty());
+
+    // The unit switched off with the remote: an unanswered reset must not switch it on again
+    test_process_data(cmd20(24, true, NonNasaMode::Heat, NonNasaFanspeed::Low), target);
+    publish(target, filter_reset_request());
+    proto()->protocol_update(&target);
+    assert(decode_b0(poll(target)[0]).power);
+    test_process_data(cmd20_off(24, NonNasaMode::Heat), target);
+    advance(4600);
+    proto()->protocol_update(&target);
+    auto after_off = poll(target);
+    assert(after_off.size() == 1);
+    assert(!decode_b0(after_off[0]).power);
+    assert(hex_to_bytes(after_off[0])[7] == 0x24);
+    test_process_data(cmd54_for(after_off[0]), target);
+    assert(nonnasa_requests.empty());
+}
+
+// A reset asked for before the unit has reported its state (right after a restart) is dropped:
+// the control message would have to carry a made-up state.
+void test_filter_reset_before_state()
+{
+    cout << "test_filter_reset_before_state" << endl;
+    DebugTarget target;
+    reset(target);
+
+    ProtocolRequest request = filter_reset_request();
+    get_protocol("03")->publish_request(&target, "03", request);
+    get_protocol("03")->protocol_update(&target);
+    assert(nonnasa_requests.empty());
+    assert(poll(target).empty());
+}
+
+// The filter warning that indoor units report in Cmd20, published under the message number of
+// the NASA filter warning. The frames are logged ones from AR09RXWXCWKNEU units on an AJ080RCJ4EG.
+void test_filter_warning()
+{
+    cout << "test_filter_warning" << endl;
+    DebugTarget target;
+    reset(target);
+
+    // Indoor unit 03 shows the filter sign (0x4027 = 16423)
+    test_process_data("3203c8204b505ff88110005e9834", target);
+    assert(target.last_custom_sensor_values.count("03/16423") == 1);
+    assert(target.last_custom_sensor_values["03/16423"] == 1.0f);
+
+    // Indoor unit 01 after "filter reset" on its remote
+    test_process_data("3201c8204c515fd08100005fa534", target);
+    assert(target.last_custom_sensor_values.count("01/16423") == 1);
+    assert(target.last_custom_sensor_values["01/16423"] == 0.0f);
+    // ... and the other unit keeps its state
+    assert(target.last_custom_sensor_values["03/16423"] == 1.0f);
+}
+
 int main(int argc, char *argv[])
 {
     at(1000);
@@ -495,6 +649,11 @@ int main(int argc, char *argv[])
     test_non_echo_ack_after_replace();
     test_intermediate_cmd20_keeps_acknowledged_fields();
     test_resend_carries_merged_state();
+    test_filter_reset();
+    test_filter_reset_with_change();
+    test_filter_reset_unacknowledged();
+    test_filter_reset_before_state();
+    test_filter_warning();
     cout << "ALL NON NASA QUEUE TESTS PASSED" << endl;
     return 0;
 }

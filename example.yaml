@@ -52,6 +52,11 @@ external_components:
 # Configuration of AC component
 samsung_ac:
 
+  # NASA address used by this component (default: "80.ff.00").
+  # To use a different device address on the bus, uncomment and set the desired address.
+  # Never use an address still in use by another controller. Disconnect a replaced Wi-Fi kit first.
+  #device_address: "62.00.ff"
+
   # non_nasa_keepalive: Prevents some Non-NASA units from sleeping when idle.
   # This increases bus traffic slightly; disable if you don't need idle telemetry.
   non_nasa_keepalive: true
@@ -74,6 +79,12 @@ samsung_ac:
   #non_nasa_power_split: capacity
   # (Non-NASA only) Mains voltage in V for the CmdF3 power estimate. Default 230.
   #non_nasa_mains_voltage: 230
+  # (Non-NASA only) Some single splits count their own energy in steps of 0.1 kWh (CmdC5, the figure
+  # of the remote's Usage option). With this set to true the energy sensor of such a unit follows
+  # that counter and the power only fills in between its steps. Off by default: seen on two models
+  # so far. A unit that sends no counter is not affected by it. While it is off, the log says
+  # once when a unit's counter is seen to rise.
+  #non_nasa_energy_counter: false
 
   # (Non-NASA only) Optional TX delay before sending frames (in milliseconds).
   # Use this if you see unstable communication (missed responses / collisions) on the bus.
@@ -96,6 +107,10 @@ samsung_ac:
   # For half duplex RS485 board with DI, DE, RE, and RO pins, you have to control read/write with control pin
   # see https://microcontrollerslab.com/rs485-serial-communication-esp32-esp8266-tutorial/ for wiring
   #flow_control_pin: GPIO4
+
+  # Delay after enabling the flow control pin before sending data, in milliseconds (0–100, default: 0, no delay).
+  # Try 2 if logs show occasional retries when sending commands.
+  #flow_control_tx_delay_ms: 2
 
   # Capabilities: Define which features your AC system supports.
   # - fan_modes is enabled by default (fan speed controls will be shown in HA)
@@ -180,8 +195,9 @@ samsung_ac:
       automatic_cleaning:
         name: "Kitchen automatic clean"
 
-      # NASA only: on while the unit asks for the filter to be cleaned (0x4027), like the filter
-      # icon on Samsung wired controllers. Cleared by filter_reset below.
+      # On while the unit asks for the filter to be cleaned, like the filter icon on Samsung wired
+      # controllers (NASA: 0x4027; Non-NASA: a bit of Cmd20). Cleared by filter_reset below or with
+      # the filter reset of the remote.
       filter_warning:
         name: "Kitchen filter warning"
 
@@ -189,7 +205,8 @@ samsung_ac:
       defrosting:
         name: "Kitchen defrosting"
 
-      # NASA only: momentary action that sends the filter-clean reset command (0x4025).
+      # Momentary action that resets the filter counter and the filter warning (NASA: 0x4025;
+      # Non-NASA: bit 0x20 of byte 7 of the B0 control message, sent with the unit's current state).
       filter_reset:
         name: "Kitchen reset filter"
 

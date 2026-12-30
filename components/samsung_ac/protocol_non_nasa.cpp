@@ -135,6 +135,11 @@ namespace esphome
         // Outdoor units whose CmdF3 leaves the DC link voltage 0 (single splits seen so far). They
         // send it in CmdF4 instead, which is used for the voltage sensor only for these units.
         std::map<std::string, bool> voltage_from_cmdf4_;
+        // A DC link under mains voltage is 300 V or more. Some single splits put a small number in
+        // the voltage byte of CmdF3 that is no voltage: on an RC071DHXEA it is 0 in standby and 1
+        // from the start of the compressor until the inverter is switched off again, a flag and
+        // not a reading. Anything below this is taken as "not reported".
+        const float CMDF3_MIN_VOLTAGE_V = 100.0f;
 
         // Readings below are inferred from logs of an AJ080RCJ4EG multi split with four
         // AR09RXWXCWKNEU indoor units and of an AR12RXWXCWKNEU single split. They are published as
@@ -199,6 +204,32 @@ namespace esphome
         }
 
         static bool update_cumulative_energy_tracker(CumulativeEnergyTracker &tracker, float current_power_w, uint32_t now);
+
+        // The published energy of a unit that counts its own energy (CmdC5, steps of 0.1 kWh).
+        // For such a unit the integrated power is an estimate from the CmdF3 current, which was
+        // seen to run 15 % above the unit's counter at low load. The two are joined: between two
+        // steps of the counter the published energy follows the integrated power, but no further
+        // than one step, and at each step it is set to what the counter says. So the total is the
+        // counter's and the integrated power only fills in between its steps.
+        // The counter is used once it has been seen to rise, so a unit whose CmdC5 stays zero keeps
+        // the integrated power alone, as before. The counter starts again at 0 when the unit is
+        // switched off: a fall is not counted. If CmdC5 stops, the integrated power takes over.
+        struct EnergyCounter
+        {
+            double published_kwh = 0.0;       // what the energy sensor shows
+            double last_integrated_kwh = 0.0; // integrated power at the previous update
+            double since_step_kwh = 0.0;      // published since the counter's last step
+            int last_steps = -1;              // the counter as last seen, -1 = not seen
+            uint32_t last_seen_ms = 0;
+            bool following = false;           // the published energy follows the counter
+            bool hinted = false;              // the log has said that this unit has a counter
+        };
+        const double ENERGY_COUNTER_STEP_KWH = 0.1;
+        // CmdC5 comes every 12 s; more than this between two of them is not a count of energy
+        const int ENERGY_COUNTER_MAX_STEPS = 3;
+        const uint32_t ENERGY_COUNTER_TIMEOUT_MS = 180000;
+
+        std::map<std::string, EnergyCounter> energy_counters_;
 
         // Feeds the one energy counter of the unit and publishes power and energy
         // Power per indoor unit of a multi split (non_nasa_power_split). No message carries the
@@ -360,7 +391,77 @@ namespace esphome
             // The sensor has the filter multiply: 0.001 and the unit kWh, so Wh are published.
             CumulativeEnergyTracker &tracker = cumulative_energy_trackers_[address];
             update_cumulative_energy_tracker(tracker, power_w, now);
-            target->set_outdoor_cumulative_energy(address, static_cast<float>(tracker.accumulated_energy_kwh * 1000.0));
+
+            EnergyCounter &counter = energy_counters_[address];
+            double grown = tracker.accumulated_energy_kwh - counter.last_integrated_kwh;
+            counter.last_integrated_kwh = tracker.accumulated_energy_kwh;
+            if (grown < 0.0)
+                grown = 0.0;
+            if (counter.following && (uint32_t)(now - counter.last_seen_ms) >= ENERGY_COUNTER_TIMEOUT_MS)
+            {
+                counter.following = false; // CmdC5 stopped
+                counter.last_steps = -1;
+            }
+            if (counter.following)
+            {
+                // No further than the step the counter is in
+                const double room = ENERGY_COUNTER_STEP_KWH - counter.since_step_kwh;
+                if (grown > room)
+                    grown = room > 0.0 ? room : 0.0;
+                counter.since_step_kwh += grown;
+            }
+            counter.published_kwh += grown;
+            target->set_outdoor_cumulative_energy(address, static_cast<float>(counter.published_kwh * 1000.0));
+        }
+
+        // Takes a reading of the unit's own energy counter (CmdC5)
+        static void update_energy_counter(MessageTarget *target, const std::string &address, int steps, uint32_t now)
+        {
+            EnergyCounter &counter = energy_counters_[address];
+            if (!non_nasa_energy_counter)
+            {
+                // The option is off: only tell the user, once, that this unit seems to have a counter
+                const bool stepped = counter.last_steps >= 0 && steps > counter.last_steps &&
+                                     steps - counter.last_steps <= ENERGY_COUNTER_MAX_STEPS;
+                counter.last_steps = steps;
+                if (stepped && !counter.hinted)
+                {
+                    counter.hinted = true;
+                    LOGI("Unit %s seems to count its own energy (CmdC5 went up to %.1f kWh). "
+                         "non_nasa_energy_counter: true lets the energy sensor follow that counter.",
+                         address.c_str(), steps * ENERGY_COUNTER_STEP_KWH);
+                }
+                return;
+            }
+            int risen = counter.last_steps < 0 ? 0 : steps - counter.last_steps;
+            // One byte: after 255 (25.5 kWh since the unit was switched on) the counter goes on from 0
+            if (risen < 0 && risen + 256 <= ENERGY_COUNTER_MAX_STEPS)
+                risen += 256;
+            counter.last_steps = steps;
+            counter.last_seen_ms = now;
+            if (risen > ENERGY_COUNTER_MAX_STEPS)
+            {
+                counter.following = false; // not a count of energy after all
+                return;
+            }
+            if (risen < 0)
+            {
+                counter.since_step_kwh = 0.0; // switched off: the counter starts a new step
+                return;
+            }
+            if (risen == 0)
+                return;
+            if (counter.following)
+            {
+                // Set the published energy to the counter: add what the step lacked
+                const double missing = risen * ENERGY_COUNTER_STEP_KWH - counter.since_step_kwh;
+                if (missing > 0.0)
+                    counter.published_kwh += missing;
+                target->set_outdoor_cumulative_energy(address, static_cast<float>(counter.published_kwh * 1000.0));
+            }
+            // The first step seen: how far the counter was into it is not known, so nothing is added
+            counter.following = true;
+            counter.since_step_kwh = 0.0;
         }
 
         // Energy calculation constants
@@ -726,7 +827,7 @@ namespace esphome
             str += "inverter_target_frequency[Hz]:" + std::to_string(inverter_target_frequency_hz) + "; ";
             str += "inverter_current_frequency[Hz]:" + std::to_string(inverter_current_frequency_hz) + "; ";
             str += "ou_bldc_fan:" + std::to_string(outdoor_unit_bldc_fan ? 1 : 0) + "; ";
-            str += "ou_error_code:" + long_to_hex((uint8_t)outdoor_unit_error_code);
+            str += "ou_error_code:" + std::to_string(outdoor_unit_error_code);
             return str;
         }
 
@@ -744,6 +845,11 @@ namespace esphome
         std::string NonNasaCommandA5::to_string()
         {
             return "input_power[W]:" + std::to_string(input_power_w);
+        }
+
+        std::string NonNasaCommandC5::to_string()
+        {
+            return "energy_steps[0.1kWh]:" + std::to_string(energy_steps);
         }
 
         std::string NonNasaCommandF3::to_string()
@@ -804,6 +910,11 @@ namespace esphome
             case NonNasaCommand::CmdA5:
             {
                 str += "commandA5:{" + commandA5.to_string() + "}";
+                break;
+            }
+            case NonNasaCommand::CmdC5:
+            {
+                str += "commandC5:{" + commandC5.to_string() + "}";
                 break;
             }
             case NonNasaCommand::CmdF0:
@@ -876,6 +987,9 @@ namespace esphome
                 command20.fanspeed = (NonNasaFanspeed)((data[7] & 0b00000111));
                 command20.mode = (NonNasaMode)(data[8] & 0b00111111);
                 command20.power = data[8] & 0b10000000;
+                // Inferred from logs of AR09RXWXCWKNEU units: set on units that show the filter sign,
+                // cleared by "filter reset" on the remote. The wired remote protocol has the same bit.
+                command20.filter_warning = data[9] & 0b00010000;
                 command20.pipe_out = Temperature::decode(data[11]);
 
                 if (command20.wind_direction == (NonNasaWindDirection)0)
@@ -957,6 +1071,14 @@ namespace esphome
                 commandA5.input_power_w = (data[8] << 8) | data[9];
                 return {DecodeResultType::Processed, 14};
 
+            case NonNasaCommand::CmdC5:
+                // CmdC5 from outdoor unit. On single splits (seen with AR12RXWXCWKNEU and reported
+                // for another unit) byte 6 counts the energy used since the unit was switched on, in
+                // steps of 0.1 kWh: the figure the remote's Usage option shows. It is back at 0 when
+                // the unit is switched off. A multi split (AJ080RCJ4EG) sends CmdC5 all zero.
+                commandC5.energy_steps = data[6];
+                return {DecodeResultType::Processed, 14};
+
             case NonNasaCommand::CmdF0:
                 commandF0.outdoor_unit_freeze_protection = data[4] & 0b10000000;
                 commandF0.outdoor_unit_heating_overload = data[4] & 0b01000000;
@@ -967,7 +1089,15 @@ namespace esphome
                 commandF0.inverter_target_frequency_hz = data[6];
                 commandF0.inverter_current_frequency_hz = data[7];
                 commandF0.outdoor_unit_bldc_fan = data[8] & 0b00000011;
-                commandF0.outdoor_unit_error_code = data[10];
+                // 16 bit, the number the indoor unit displays after the E: 0x022a = 554 was logged
+                // while an AR12RXWXCWKNEU showed E554. Byte 10 alone would read 2.
+                // With byte 11 zero the value stays what it was before, byte 10 alone, in case a unit
+                // sends a one-byte code there. No frame of that kind is known; the cost is that the
+                // 16-bit codes 256, 512 and 768 would read 1, 2 and 3.
+                if (data[11] == 0)
+                    commandF0.outdoor_unit_error_code = data[10];
+                else
+                    commandF0.outdoor_unit_error_code = ((uint16_t)data[10] << 8) | data[11];
                 return {DecodeResultType::Processed, 14};
 
             case NonNasaCommand::CmdF1:
@@ -1106,6 +1236,8 @@ namespace esphome
             data[5] = room_temp.encode();
             data[6] = (target_temp.encode() & 31U) | encode_request_fanspeed(fanspeed);
             data[7] = (uint8_t)encode_request_mode(mode);
+            if (filter_reset)
+                data[7] |= 0x20; // clears the filter counter (Cmd1C page 2) and the filter warning
             data[8] = !power ? (uint8_t)0xC0 : (uint8_t)0xF0;
             data[8] |= (individual ? 6U : 4U);
             data[9] = (uint8_t)0x21;
@@ -1202,6 +1334,9 @@ namespace esphome
 
             if (request.swing_mode)
                 queued.swing_mode = request.swing_mode;
+
+            if (request.filter_reset)
+                queued.filter_reset = request.filter_reset;
         }
 
         Mode nonnasa_mode_to_mode(NonNasaMode value)
@@ -1250,6 +1385,99 @@ namespace esphome
             default:
             case NonNasaFanspeed::Auto:
                 return FanMode::Auto;
+            }
+        }
+
+        // Cmd28 of an indoor unit: its option codes and its rated capacity. No decoder struct, the
+        // message is read from the raw data (data[i] is frame byte i + 4).
+        static const NonNasaCommand CMD_IDENTIFICATION = static_cast<NonNasaCommand>(0x28);
+
+        struct IdentificationState
+        {
+            NonNasaIdentification identification;
+            uint8_t halves[3][2][5] = {};
+            bool half_seen[3][2] = {};
+        };
+        static std::map<std::string, IdentificationState> identifications_;
+
+        std::string non_nasa_option_code(const uint8_t *first_half, const uint8_t *second_half)
+        {
+            static const char DIGITS[] = "0123456789ABCDEF";
+            // Twenty digits, two to a byte, the low nibble first
+            bool written = false;
+            char digits[20];
+            for (int i = 0; i < 10; i++)
+            {
+                const uint8_t byte = i < 5 ? first_half[i] : second_half[i - 5];
+                written = written || byte != 0xff;
+                digits[i * 2] = DIGITS[byte & 0x0f];
+                digits[i * 2 + 1] = DIGITS[byte >> 4];
+            }
+            // Four groups of five. The bus leaves out the digit each group begins with: 0, 1, 2 and 3.
+            std::string code;
+            for (int group = 0; group < 4; group++)
+            {
+                if (group > 0)
+                    code += '-';
+                code += DIGITS[group];
+                code.append(digits + group * 5, 5);
+            }
+            return written ? code : "";
+        }
+
+        const NonNasaIdentification *non_nasa_identification(const std::string &address)
+        {
+            const auto found = identifications_.find(address);
+            return found == identifications_.end() ? nullptr : &found->second.identification;
+        }
+
+        static void read_identification(const NonNasaDataPacket &packet)
+        {
+            if (packet.cmd != CMD_IDENTIFICATION || get_address_type(packet.src) != AddressType::Indoor)
+                return;
+
+            const uint8_t *data = packet.commandRaw.data;
+            const uint8_t page = data[0];
+            auto &state = identifications_[packet.src];
+
+            if (page <= 1)
+            {
+                // Three option codes in turn, each in two halves: page 0 and page 1
+                const uint8_t number = data[7];
+                if (number < 1 || number > 3)
+                    return;
+                std::copy(data + 1, data + 6, state.halves[number - 1][page]);
+                state.half_seen[number - 1][page] = true;
+                if (!state.half_seen[number - 1][0] || !state.half_seen[number - 1][1])
+                    return;
+
+                const std::string code = non_nasa_option_code(state.halves[number - 1][0], state.halves[number - 1][1]);
+                std::string &known = state.identification.option_codes[number - 1];
+                if (code == known)
+                    return;
+                known = code;
+                if (code.empty())
+                {
+                    return; // never written: nothing to tell
+                }
+                if (number == 1)
+                {
+                    LOGI("Indoor unit %s: product option code %s", packet.src.c_str(), code.c_str());
+                }
+                else
+                {
+                    LOGI("Indoor unit %s: option code %d is %s", packet.src.c_str(), number, code.c_str());
+                }
+            }
+            else if (page == 2 && data[2] != 0 && data[4] != 0)
+            {
+                const float cooling = data[2] / 10.0f;
+                const float heating = data[4] / 10.0f;
+                if (cooling == state.identification.rated_cooling_kw && heating == state.identification.rated_heating_kw)
+                    return;
+                state.identification.rated_cooling_kw = cooling;
+                state.identification.rated_heating_kw = heating;
+                LOGI("Indoor unit %s: rated capacity %.1f kW cooling, %.1f kW heating", packet.src.c_str(), cooling, heating);
             }
         }
 
@@ -1310,6 +1538,8 @@ namespace esphome
 
             target->register_address(nonpacket_.src);
 
+            read_identification(nonpacket_);
+
             // Check if we have a message from the indoor unit. If so, we can assume it is awake.
             if (!indoor_unit_awake && get_address_type(nonpacket_.src) == AddressType::Indoor)
             {
@@ -1354,6 +1584,9 @@ namespace esphome
                 nonnasa_requests.remove_if([&](const NonNasaRequestQueueItem &item)
                                            { return item.time_sent > 0 &&
                                                     nonpacket_.src == item.request.dst &&
+                                                    // a filter reset sends the state the unit already reports, so
+                                                    // only its Cmd54 confirms it
+                                                    !item.request.filter_reset &&
                                                     request_matches_command20(item.request, nonpacket_.command20); });
                 size_t after_size = nonnasa_requests.size();
                 if (before_size != after_size)
@@ -1398,6 +1631,19 @@ namespace esphome
                     }
                 }
 
+                // A filter reset that is still waiting for its Cmd54 follows the unit's state
+                for (auto &item : nonnasa_requests)
+                {
+                    if (!item.state_from_unit || item.request.dst != nonpacket_.src)
+                        continue;
+                    item.request.room_temp = nonpacket_.command20.room_temp;
+                    item.request.power = nonpacket_.command20.power;
+                    item.request.target_temp = nonpacket_.command20.target_temp;
+                    item.request.fanspeed = nonpacket_.command20.fanspeed;
+                    item.request.mode = nonpacket_.command20.mode;
+                    item.request.wind_direction = nonpacket_.command20.wind_direction;
+                }
+
                 // If a state update comes through after a control message has been sent, but before it
                 // has been acknowledged, it should be ignored. This prevents the UI status bouncing
                 // between states after a command has been issued.
@@ -1421,6 +1667,10 @@ namespace esphome
                     target->set_indoor_eva_in_temperature(nonpacket_.src, nonpacket_.command20.pipe_in.to_celsius());
                 if (!cmd2f_fresh(nonpacket_.src, CMD2F_PIPE_OUT, cmd20_now))
                     target->set_indoor_eva_out_temperature(nonpacket_.src, nonpacket_.command20.pipe_out.to_celsius());
+
+                // Filter warning, published under the message number of the NASA filter warning so
+                // that the filter_warning binary sensor serves both protocols
+                target->set_custom_sensor(nonpacket_.src, 0x4027, nonpacket_.command20.filter_warning ? 1.0f : 0.0f);
 
                 if (!pending_control_message)
                 {
@@ -1522,7 +1772,9 @@ namespace esphome
             {
                 // Relative humidity at the sensor of the indoor unit, in percent. Published under the
                 // message number of the NASA humidity so that room_humidity serves both protocols.
-                target->set_custom_sensor(nonpacket_.src, 0x4038, (float)nonpacket_.commandRaw.data[9 - 4]);
+                const uint8_t humidity = nonpacket_.commandRaw.data[9 - 4];
+                if (humidity <= 100)
+                    target->set_custom_sensor(nonpacket_.src, 0x4038, (float)humidity);
             }
             else if (nonpacket_.cmd == NonNasaCommand::Cmd40)
             {
@@ -1631,10 +1883,16 @@ namespace esphome
                 if ((nonpacket_.command8D.holds_power || non_nasa_power_source == NonNasaPowerSource::Cmd8D) &&
                     power_source_active(nonpacket_.src, NonNasaPowerSource::Cmd8D, now))
                 {
+                    voltage_from_cmdf4_[nonpacket_.src] = false;
                     target->set_outdoor_current(nonpacket_.src, nonpacket_.command8D.inverter_current_a);
                     target->set_outdoor_voltage(nonpacket_.src, nonpacket_.command8D.inverter_voltage_v);
                     publish_power_and_energy(target, nonpacket_.src, nonpacket_.command8D.inverter_power_w, now);
                 }
+            }
+            else if (nonpacket_.cmd == NonNasaCommand::CmdC5)
+            {
+                // The unit's own energy counter, where it has one
+                update_energy_counter(target, nonpacket_.src, nonpacket_.commandC5.energy_steps, millis());
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdA5)
             {
@@ -1656,11 +1914,12 @@ namespace esphome
                 {
                     // The current sensor's default filter (multiply: 0.1) expects the raw value
                     target->set_outdoor_current(nonpacket_.src, nonpacket_.commandF3.inverter_current_a * 10.0f);
-                    // DC link voltage of the inverter; units that leave it 0 do not report it
-                    if (nonpacket_.commandF3.inverter_voltage_v > 0)
+                    // DC link voltage of the inverter; units that leave it at 0 (or at a small
+                    // number that is no voltage) do not report it here
+                    if (nonpacket_.commandF3.inverter_voltage_v >= CMDF3_MIN_VOLTAGE_V)
                         target->set_outdoor_voltage(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v);
                 }
-                voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v == 0;
+                voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v < CMDF3_MIN_VOLTAGE_V;
                 // Capacity that all indoor units together ask for, in the unit of Cmd40 byte 9
                 target->set_custom_sensor(nonpacket_.src, 0xF305, nonpacket_.commandF3.inverter_total_capacity_requirement_kw * 10.0f);
                 if (active)
@@ -1767,6 +2026,8 @@ namespace esphome
                 {
                     NonNasaAcknowledgedRequest &acknowledged = acknowledged_requests_[acknowledged_item->request.dst];
                     acknowledged.request = acknowledged_item->request;
+                    // The reset is done: a follow-up command built on this request must not repeat it
+                    acknowledged.request.filter_reset = false;
                     acknowledged.time = now;
                     acknowledged.cmd20_fields = 0;
                     auto latest = latest_command20s_.find(acknowledged_item->request.dst);
@@ -1809,7 +2070,18 @@ namespace esphome
                 const std::string &address = pair.first;
                 const ProtocolRequest &request = pair.second;
 
-                if (!request.mode && !request.power && !request.target_temp && !request.fan_mode && !request.swing_mode)
+                const bool changes_state = request.mode || request.power || request.target_temp || request.fan_mode || request.swing_mode;
+                bool filter_reset = request.filter_reset && request.filter_reset.value();
+
+                // The reset travels in a control message that carries the whole state. Until the unit
+                // has reported its state there is nothing safe to send along with it.
+                if (filter_reset && last_command20s_.find(address) == last_command20s_.end())
+                {
+                    LOGW("Filter reset for %s dropped: the unit has not reported its state yet", address.c_str());
+                    filter_reset = false;
+                }
+
+                if (!changes_state && !filter_reset)
                     continue;
 
                 NonNasaRequestQueueItem *pending = nullptr;
@@ -1862,8 +2134,12 @@ namespace esphome
                 if (request.swing_mode)
                     req.wind_direction = swingmode_to_wind_direction(request.swing_mode.value());
 
+                if (filter_reset)
+                    req.filter_reset = true;
+
                 if (pending != nullptr)
                 {
+                    pending->state_from_unit = pending->state_from_unit && !changes_state;
                     // Replace the pending request with the merged state and (re)send it
                     pending->request = req;
                     pending->time = millis();
@@ -1879,6 +2155,7 @@ namespace esphome
                 reqItem.time_sent = 0;
                 reqItem.retry_count = 0;
                 reqItem.resend_count = 0;
+                reqItem.state_from_unit = filter_reset && !changes_state;
 
                 // Safety check the length of the queue (in case something is spamming control
                 // requests we don't want the queue to get too large).

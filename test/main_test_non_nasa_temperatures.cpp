@@ -40,6 +40,9 @@ static void test_more_readings()
     // Cmd24: 45 % relative humidity, under the number of the NASA humidity (0x4038 = 16440)
     feed(target, "3200c82400000000002d0000c134");
     assert(custom(target, "00/16440") == 45.0f);
+    // Out-of-range humidity must not replace a valid percent reading.
+    feed(target, "3200c8240000000000ff00001334");
+    assert(custom(target, "00/16440") == 45.0f);
 
     // Cmd40: capacity 27, level 5 (0x4009 = 16393, 0x400B = 16395)
     feed(target, "3200c84020000000601b00459634");
@@ -101,6 +104,45 @@ static void test_voltage_from_cmdf4()
     feed(target, "32c800f43d00a20000000000a334");
     assert(target.last_set_outdoor_voltage_address == "c8");
     assert(target.last_set_outdoor_voltage_value == 324.0f);
+
+    // If a real Cmd8D reading arrives, F4 must not overwrite it before the next F3.
+    feed(target, "32c8008d0000000064003c001d34");
+    assert(target.last_set_outdoor_voltage_value == 120.0f);
+    feed(target, "32c800f43d00a20000000000a334");
+    assert(target.last_set_outdoor_voltage_value == 120.0f);
+}
+
+// A single split (outdoor RC071DHXEA, frames reported in issue 351) whose CmdF3 voltage byte is 1
+// while it runs: that is no voltage, so the DC link keeps coming from CmdF4 (0xa6 = 332 V).
+static void test_cmdf3_voltage_byte_is_no_voltage()
+{
+    DebugTarget target;
+    const uint32_t before = esphome::test_millis_value;
+    esphome::test_millis_value += 600000; // the Cmd8D of the test above no longer counts
+    target.last_set_outdoor_voltage_address = "";
+    feed(target, "32c800f3523d012f1c0100006734"); // 2.8 A, voltage byte 01
+    assert(target.last_set_outdoor_voltage_address == "");
+    feed(target, "32c800f43700a600016d0000c134");
+    assert(target.last_set_outdoor_voltage_address == "c8");
+    assert(target.last_set_outdoor_voltage_value == 332.0f);
+    feed(target, "32c800f3523d012f1c0100006734");
+    assert(target.last_set_outdoor_voltage_value == 332.0f); // not replaced by 2 V
+
+    // Later log of the same unit across a start and a stop. Standby: the byte is 0 and the
+    // inverter is off, CmdF4 reads 12 V. Running at 2.5 A: 322 V. After the stop the byte stays 1
+    // and CmdF4 shows the DC link still up.
+    feed(target, "32c800f35200001d000000007434");
+    feed(target, "32c800f437000600016900006534");
+    assert(target.last_set_outdoor_voltage_value == 12.0f);
+    feed(target, "32c800f3523d2128190100004534");
+    assert(target.last_set_outdoor_voltage_value == 12.0f);
+    feed(target, "32c800f43700a10001720000d934");
+    assert(target.last_set_outdoor_voltage_value == 322.0f);
+    feed(target, "32c800f35200001c000100007434");
+    assert(target.last_set_outdoor_voltage_value == 322.0f);
+    feed(target, "32c800f43700a400017e0000d034");
+    assert(target.last_set_outdoor_voltage_value == 328.0f);
+    esphome::test_millis_value = before + 600000;
 }
 
 int main(int argc, char *argv[])
@@ -209,6 +251,7 @@ int main(int argc, char *argv[])
 
     test_more_readings();
     test_voltage_from_cmdf4();
+    test_cmdf3_voltage_byte_is_no_voltage();
 
     cout << "all Non-NASA temperature tests passed" << endl;
 }
