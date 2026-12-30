@@ -51,6 +51,7 @@ Samsung_AC = samsung_ac.class_("Samsung_AC", cg.PollingComponent, uart.UARTDevic
 Samsung_AC_Device = samsung_ac.class_("Samsung_AC_Device")
 Samsung_AC_Button = samsung_ac.class_("Samsung_AC_Button", button.Button)
 Samsung_AC_Switch = samsung_ac.class_("Samsung_AC_Switch", switch.Switch)
+Samsung_AC_Custom_Switch = samsung_ac.class_("Samsung_AC_Custom_Switch", switch.Switch)
 Samsung_AC_Display_Light_Switch = samsung_ac.class_(
     "Samsung_AC_Display_Light_Switch", switch.Switch
 )
@@ -97,6 +98,7 @@ CONF_DEVICE_WATER_HEATER_MODE = "water_heater_mode"
 CONF_DEVICE_CLIMATE = "climate"
 CONF_DEVICE_ROOM_HUMIDITY = "room_humidity"
 CONF_DEVICE_CUSTOM = "custom_sensor"
+CONF_DEVICE_CUSTOM_SWITCH = "custom_switch"
 CONF_DEVICE_CUSTOM_MESSAGE = "message"
 CONF_DEVICE_CUSTOM_RAW_FILTERS = "raw_filters"
 CONF_DEVICE_CUSTOM_TYPE = "type"
@@ -234,6 +236,38 @@ CUSTOM_SENSOR_SCHEMA = cv.Any(
     CUSTOM_BINARY_SENSOR_SCHEMA,
 )
 
+# Only documented binary controls tested on a matching unit are allowed.
+# Keep synchronized with is_custom_switch_message() in protocol.cpp.
+CUSTOM_SWITCH_ALLOWED_MESSAGES = {0x406D}
+
+
+def validate_custom_switch_message(value):
+    if isinstance(value, bool):
+        raise cv.Invalid("custom_switch message must be a NASA Enum message number")
+    message = cv.hex_int(value)
+    if not 1 <= message <= 0xFFFF or message & 0x0600:
+        raise cv.Invalid("custom_switch message must be a 16-bit NASA Enum (not a Variable or Structure)")
+    if message not in CUSTOM_SWITCH_ALLOWED_MESSAGES:
+        raise cv.Invalid("custom_switch message is not an approved writable NASA binary control (currently 0x406D only)")
+    return message
+
+
+def validate_custom_switch(config):
+    if config["restore_mode"] != "DISABLED":
+        raise cv.Invalid("custom_switch requires restore_mode: DISABLED")
+    return config
+
+
+CUSTOM_SWITCH_SCHEMA = cv.All(
+    switch.switch_schema(
+        Samsung_AC_Custom_Switch,
+        block_inverted=True,
+        default_restore_mode="DISABLED",
+    ).extend({cv.Required(CONF_DEVICE_CUSTOM_MESSAGE): validate_custom_switch_message}),
+    validate_custom_switch,
+)
+
+
 def custom_sensor_schema(
     message: int,
     unit_of_measurement=cv.UNDEFINED,
@@ -304,6 +338,19 @@ def validate_device(config):
         config[CONF_DEVICE_ADDRESS] = config[CONF_DEVICE_ADDRESS].lower()
     if CONF_DEVICE_SILENCE_MODE in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
         raise cv.Invalid("silence_mode is only supported for NASA devices")
+    switches = config.get(CONF_DEVICE_CUSTOM_SWITCH, [])
+    if switches:
+        address = config[CONF_DEVICE_ADDRESS].lower()
+        if not re.fullmatch(r"20\.[0-9a-f]{2}\.[0-9a-f]{2}", address) or "ff" in address.split(".")[1:]:
+            raise cv.Invalid("custom_switch is only supported for individually addressed NASA indoor/EHS units")
+        config[CONF_DEVICE_ADDRESS] = address
+        seen = set()
+        for index, entry in enumerate(switches):
+            message = entry[CONF_DEVICE_CUSTOM_MESSAGE]
+            if message in seen:
+                raise cv.Invalid("duplicate custom_switch message for this device",
+                                 path=[CONF_DEVICE_CUSTOM_SWITCH, index, CONF_DEVICE_CUSTOM_MESSAGE])
+            seen.add(message)
     for key in NASA_BINARY_SENSORS:
         if key == CONF_DEVICE_FILTER_WARNING:
             continue  # Non-NASA indoor units report it in Cmd20
@@ -392,6 +439,9 @@ DEVICE_SCHEMA = cv.Schema(
         cv.Optional(CONF_MAP_AUTO_TO_HEAT_COOL, default=False): cv.boolean,
         cv.Optional(CONF_DEVICE_CUSTOM, default=[]): cv.ensure_list(
             CUSTOM_SENSOR_SCHEMA
+        ),
+        cv.Optional(CONF_DEVICE_CUSTOM_SWITCH, default=[]): cv.ensure_list(
+            CUSTOM_SWITCH_SCHEMA
         ),
         # keep CUSTOM_SENSOR_KEYS in sync with these
         cv.Optional(CONF_DEVICE_WATER_TEMPERATURE): temperature_sensor_schema(0x4237),
@@ -505,6 +555,11 @@ def validate_local_device_address(value):
 def validate_local_address_conflicts(config):
     local = config[CONF_LOCAL_DEVICE_ADDRESS]
     for device in config[CONF_DEVICES]:
+        if device.get(CONF_DEVICE_CUSTOM_SWITCH) and sum(
+            other[CONF_DEVICE_ADDRESS].lower() == device[CONF_DEVICE_ADDRESS].lower()
+            for other in config[CONF_DEVICES]
+        ) > 1:
+            raise cv.Invalid("custom_switch requires a unique device address")
         if device[CONF_DEVICE_ADDRESS].lower() == local:
             raise cv.Invalid("device_address must not match a configured device address")
     return config
@@ -827,6 +882,10 @@ async def to_code(config):
                             cust_sens[CONF_DEVICE_CUSTOM_MESSAGE], sens
                         )
                     )
+
+        for custom_switch in device.get(CONF_DEVICE_CUSTOM_SWITCH, []):
+            sw = await switch.new_switch(custom_switch)
+            cg.add(var_dev.add_custom_switch(custom_switch[CONF_DEVICE_CUSTOM_MESSAGE], sw))
 
         for key in CUSTOM_SENSOR_KEYS:
             if key in device:
