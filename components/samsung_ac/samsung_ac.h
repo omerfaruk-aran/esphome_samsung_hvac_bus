@@ -52,6 +52,8 @@ namespace esphome
       void update() override;
       void loop() override;
       void dump_config() override;
+      // Writes what the units told about themselves (non_nasa_identification_report)
+      void log_report_();
 
       template <typename SensorType, typename ValueType>
       void update_device_sensor(const std::string &address, SensorType Samsung_AC_Device::*sensor_ptr, ValueType value)

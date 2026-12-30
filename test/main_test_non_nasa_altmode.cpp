@@ -93,6 +93,15 @@ static void test_identification()
     assert(non_nasa_identification("01")->software == "934A of 2018-02-01, revision 0");
     feed(target, "32c800f801820093140050016534");
     assert(non_nasa_identification("c8")->software == "2080A of 2019-03-14");
+    {
+        bool indoor = false, outdoor = false;
+        for (const auto &line : non_nasa_identification_report())
+        {
+            indoor = indoor || (line.find("Unit 01: ") == 0 && line.find("software 934A of 2018-02-01") != string::npos);
+            outdoor = outdoor || (line.find("Unit c8: ") == 0 && line.find("software 2080A of 2019-03-14") != string::npos);
+        }
+        assert(indoor && outdoor);
+    }
     // Page 2 of a single split (logged): the date field holds no date there, nothing is kept
     feed(target, "32c800f80278a0a007007b172134");
     assert(non_nasa_identification("c8")->inverter_software == "");

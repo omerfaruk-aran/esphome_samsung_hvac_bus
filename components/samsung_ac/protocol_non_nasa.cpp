@@ -1482,6 +1482,37 @@ namespace esphome
         };
         static std::map<std::string, IdentificationState> identifications_;
 
+        std::vector<std::string> non_nasa_identification_report()
+        {
+            std::vector<std::string> report;
+            for (const auto &pair : identifications_)
+            {
+                const NonNasaIdentification &unit = pair.second.identification;
+                std::string line;
+                const auto add = [&line](const std::string &part)
+                {
+                    line += line.empty() ? "" : ", ";
+                    line += part;
+                };
+                if (!unit.option_codes[0].empty())
+                    add("product option code " + unit.option_codes[0]);
+                if (!std::isnan(unit.rated_cooling_kw) && !std::isnan(unit.rated_heating_kw))
+                {
+                    char capacity[60];
+                    snprintf(capacity, sizeof(capacity), "%.1f kW cooling, %.1f kW heating", unit.rated_cooling_kw,
+                             unit.rated_heating_kw);
+                    add(capacity);
+                }
+                if (!unit.software.empty())
+                    add("software " + unit.software);
+                if (!unit.inverter_software.empty())
+                    add("inverter software " + unit.inverter_software);
+                if (!line.empty())
+                    report.push_back("Unit " + pair.first + ": " + line);
+            }
+            return report;
+        }
+
         std::string non_nasa_option_code(const uint8_t *first_half, const uint8_t *second_half)
         {
             static const char DIGITS[] = "0123456789ABCDEF";

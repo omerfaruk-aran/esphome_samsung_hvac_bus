@@ -325,6 +325,10 @@ namespace esphome
         // bytes that Cmd28 carries. Empty when the code was never written (all ff).
         std::string non_nasa_option_code(const uint8_t *first_half, const uint8_t *second_half);
 
+        // What the units told about themselves so far, one line per unit, for the configuration
+        // report: the lines written when the values first arrive are soon out of the log.
+        std::vector<std::string> non_nasa_identification_report();
+
         // The identification read from the unit at this address so far, or nullptr.
         const NonNasaIdentification *non_nasa_identification(const std::string &address);
 
