@@ -157,6 +157,14 @@ namespace esphome
             std::string to_string();
         };
 
+        struct NonNasaCommandC5 // from outdoor unit
+        {
+            // Energy the unit has used since it was switched on, in steps of 0.1 kWh
+            uint8_t energy_steps = 0;
+
+            std::string to_string();
+        };
+
         struct NonNasaCommandF1 // from outdoor unit
         {
             uint16_t outdoor_unit_EEV_A = 0;
@@ -206,6 +214,7 @@ namespace esphome
             CmdA5 = 0xa5,
             CmdC0 = 0xc0,
             CmdC1 = 0xc1,
+            CmdC5 = 0xc5,
             CmdC6 = 0xc6,
             CmdF0 = 0xf0,
             CmdF1 = 0xf1,
@@ -235,6 +244,7 @@ namespace esphome
                 NonNasaCommandA5 commandA5;
                 NonNasaCommandC0 commandC0;
                 NonNasaCommandC1 commandC1;
+                NonNasaCommandC5 commandC5;
                 NonNasaCommandC6 commandC6;
                 NonNasaCommandF0 commandF0;
                 NonNasaCommandF1 commandF1;
