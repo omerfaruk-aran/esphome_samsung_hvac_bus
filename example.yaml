@@ -52,6 +52,11 @@ external_components:
 # Configuration of AC component
 samsung_ac:
 
+  # NASA address used by this component (default: "80.ff.00").
+  # To use a different device address on the bus, uncomment and set the desired address.
+  # Never use an address still in use by another controller. Disconnect a replaced Wi-Fi kit first.
+  #device_address: "62.00.ff"
+
   # non_nasa_keepalive: Prevents some Non-NASA units from sleeping when idle.
   # This increases bus traffic slightly; disable if you don't need idle telemetry.
   non_nasa_keepalive: true

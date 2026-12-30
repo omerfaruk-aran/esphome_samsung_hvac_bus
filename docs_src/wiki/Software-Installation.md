@@ -30,6 +30,10 @@ If you do not see these messages, please refer to the [Troubleshooting](Troubles
 - Create a section for each indoor unit in your ESPHome configuration YAML using these addresses.
 - Assign meaningful names to each unit based on the rooms they control and customize the configuration properties as needed.
 
+For NASA systems, the component's own address defaults to `80.ff.00`. In some setups, it may be helpful to use
+a different address. To do so, set `device_address` under `samsung_ac`, for example `device_address: "62.00.fe"`.
+The address must be three hexadecimal bytes in `kk.cc.aa` format, with a controller class (`50`, `60`, `62`, `65`, `6a`, or `80`). It must not match a configured device. The default is recommended; the Wi-Fi kit example is for installations where the kit has been physically disconnected and the address confirmed free. Never use an address still in use by another controller. The component cannot reliably detect every address collision on the live bus; check the installation before changing the address. This setting does not affect Non-NASA communication.
+
 ## Step 6: Remove Unneeded Properties
 
 - Review your configuration to remove any unnecessary properties that are not relevant for your setup. This will help keep your configuration clean and maintainable.
