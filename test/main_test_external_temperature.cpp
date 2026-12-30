@@ -1,6 +1,7 @@
 #include "test_stuff.h"
 #include "../components/samsung_ac/external_room_temperature.h"
 #include <limits>
+#include "esphome/core/log.h"
 
 class ExternalTarget : public DebugTarget
 {
@@ -51,12 +52,15 @@ static void observe(ExternalRoomTemperature &model, Packet p, bool own = false)
 struct Fixture
 {
     ExternalTarget target;
-    ExternalRoomTemperature model{&target, "20.00.01", "50.00.00"};
-    explicit Fixture(uint32_t start = 0, Mode mode = Mode::Cool, bool release = false)
+    ExternalRoomTemperature model;
+    explicit Fixture(uint32_t start = 0, Mode mode = Mode::Cool, bool release = false,
+                     bool retry = false, const string &address = "20.00.01")
+        : model(&target, address, "50.00.00")
     {
         target.now = start;
         model.options.observe_for = 30000;
         model.options.release_on_stop = release;
+        model.options.release_retry = retry;
         model.begin();
         model.update();
         target.now += 30000;
@@ -66,8 +70,8 @@ struct Fixture
     }
     void status(Mode mode = Mode::Cool)
     {
-        observe(model, message("20.00.01", MessageNumber::ENUM_in_operation_power, 1));
-        observe(model, message("20.00.01", MessageNumber::ENUM_in_operation_mode, static_cast<int>(mode)));
+        observe(model, message(model.address(), MessageNumber::ENUM_in_operation_power, 1));
+        observe(model, message(model.address(), MessageNumber::ENUM_in_operation_mode, static_cast<int>(mode)));
     }
     void arm(float value = 20.0f)
     {
@@ -726,6 +730,239 @@ static void release_guards_and_reboot()
     assert(prior.target.sent.size() == 1 && prior.target.pending.empty());
 }
 
+static Packet raw_packet(const char *hex)
+{
+    Packet packet;
+    auto bytes = hex_to_bytes(hex);
+    assert(packet.decode(bytes).type == DecodeResultType::Processed);
+    return packet;
+}
+
+static Packet begin_release(Fixture &f)
+{
+    f.send();
+    f.model.enable(false);
+    f.model.update();
+    f.target.deliver();
+    assert(f.target.sent.size() == 2);
+    return f.target.sent.back();
+}
+
+static void release_retry_is_bounded()
+{
+    for (uint32_t start : {0u, UINT32_MAX - 33000u})
+    {
+        Fixture f(start, Mode::Heat, true, true);
+        auto first = begin_release(f);
+        f.target.now += f.model.options.response_timeout - 1;
+        f.model.update();
+        assert(f.target.pending.empty());
+        ++f.target.now;
+        f.model.update();
+        assert(f.target.pending.size() == 1);
+        assert(!f.model.enable(true));
+        f.model.enable(false); // Repeated disable must not reset the retry budget.
+        f.model.update();
+        assert(f.target.pending.size() == 1);
+        f.target.deliver();
+        assert(f.target.sent.size() == 3);
+        auto retry = f.target.sent.back();
+        assert(retry.sa.to_string() == "50.00.00" && retry.da.to_string() == "20.00.01");
+        assert(retry.command.dataType == DataType::Write && retry.command.packetNumber != first.command.packetNumber);
+        assert(retry.messages.size() == 1 && retry.messages[0].messageNumber == MessageNumber::VAR_in_temp_external_f);
+        assert(retry.messages[0].value == 0x7FFF && f.model.owns_loopback(retry));
+        f.target.now += f.model.options.response_timeout;
+        f.model.update();
+        f.target.now += 60000;
+        f.model.update();
+        assert(f.target.pending.empty() && f.target.sent.size() == 3);
+        assert(string(f.model.state().release_status) == "no_response_unverified");
+        assert(!f.model.state().enabled && !f.model.state().reported_match);
+    }
+}
+
+static void release_retry_only_without_ack_or_response()
+{
+    for (auto type : {DataType::Ack, DataType::Nack, DataType::Response})
+    {
+        Fixture f(0, Mode::Heat, true, true);
+        begin_release(f);
+        auto reply = f.response(type);
+        if (type == DataType::Response) reply.messages[0].value = 225;
+        observe(f.model, reply);
+        f.target.now += f.model.options.response_timeout;
+        f.model.update();
+        assert(f.target.pending.empty() && f.target.sent.size() == 2);
+        assert(string(f.model.state().release_status) == (type == DataType::Ack ? "no_response_unverified" :
+               type == DataType::Nack ? "nack_unverified" : "response_received_unverified"));
+    }
+    Fixture off(0, Mode::Heat, true);
+    begin_release(off);
+    off.target.now += off.model.options.response_timeout;
+    off.model.update();
+    assert(off.target.pending.empty() && off.target.sent.size() == 2);
+}
+
+static void release_retry_late_reply_cancels_queued_write()
+{
+    for (auto type : {DataType::Response, DataType::Nack, DataType::Ack})
+    {
+        Fixture f(0, Mode::Heat, true, true);
+        f.model.options.response_timeout = 1000;
+        auto first = begin_release(f);
+        auto reply = f.response(type);
+        if (type == DataType::Response) reply.messages[0].value = 225;
+        f.target.now += 1000;
+        f.model.update();
+        assert(f.target.pending.size() == 1 && f.model.owns_loopback(first));
+        // A wrong packet number or unrelated response cannot cancel the retry.
+        auto wrong = reply;
+        ++wrong.command.packetNumber;
+        observe(f.model, wrong);
+        assert(!f.model.enable(true));
+        observe(f.model, reply);
+        f.target.deliver();
+        assert(f.target.sent.size() == 2);
+        assert(string(f.model.state().release_status) == (type == DataType::Ack ? "no_response_unverified" :
+               type == DataType::Nack ? "nack_unverified" : "response_received_unverified"));
+    }
+}
+
+static void release_retry_ignores_first_reply_after_second_send()
+{
+    Fixture f(0, Mode::Heat, true, true);
+    f.model.options.response_timeout = 1000;
+    auto first = begin_release(f);
+    auto old_reply = f.response();
+    old_reply.messages[0].value = 225;
+    f.target.now += 1000;
+    f.model.update(); f.target.deliver();
+    assert(f.model.owns_loopback(first));
+    observe(f.model, old_reply);
+    assert(string(f.model.state().release_status) == "sent_unverified");
+    assert(!f.model.enable(true));
+    auto current_reply = f.response();
+    current_reply.messages[0].value = 225;
+    observe(f.model, current_reply);
+    assert(string(f.model.state().release_status) == "response_received_unverified");
+    assert(f.target.sent.size() == 3 && f.target.pending.empty());
+}
+
+static void release_retry_guard_failures_are_terminal()
+{
+    for (int scenario = 0; scenario < 5; ++scenario)
+    {
+        Fixture f(0, Mode::Heat, true, true);
+        begin_release(f);
+        if (scenario == 0) { f.target.ready = false; f.model.update(); f.target.ready = true; }
+        if (scenario == 1) f.target.full = true;
+        f.target.now += f.model.options.response_timeout + (scenario == 2 ? 5000 : 0);
+        f.model.update();
+        if (scenario == 3 || scenario == 4)
+        {
+            assert(f.target.pending.size() == 1);
+            if (scenario == 3) observe(f.model, message("62.00.64", MessageNumber::ENUM_in_operation_power, 1));
+            else f.target.ready = false;
+            f.target.deliver();
+        }
+        f.target.ready = true; f.target.full = false;
+        f.target.now += 30000;
+        f.model.update();
+        assert(f.target.pending.empty() && f.target.sent.size() == 2);
+        assert(!f.model.state().enabled);
+    }
+    Fixture prior(0, Mode::Heat, true, true);
+    begin_release(prior);
+    ExternalRoomTemperature reboot(&prior.target, "20.00.01", "50.00.00");
+    reboot.options.release_on_stop = reboot.options.release_retry = true;
+    reboot.begin(); reboot.enable(false);
+    prior.target.now += 10000;
+    reboot.update();
+    assert(prior.target.pending.empty() && prior.target.sent.size() == 2);
+}
+
+static void release_raw_replay_and_debug_correlation()
+{
+    // Actual CRC-checked frames from Lukas, PR #406 comment 8234399993.
+    struct Capture { const char *tx, *rx, *report, *log_value, *stop; int pn, value; };
+    const Capture captures[] = {
+        {"320012500000200000c012250142037fff1b9034", "320012200000500000c0152501420300e1225934",
+         "32001e200000b000ffc0148304420200d24203010a4205019f420601b89d3734", "encoded=225", nullptr, 0x25, 225},
+        {"320012500000200000c012280142037fff55d334", "320012200000500000c0152801420300e07c3b34",
+         "32001e200000b000ffc0145b04420200d24203010a4205017742060156a7e634", "encoded=224", "320014200000b300ffc014560240000040060011ae34", 0x28, 224},
+        {"320012500000200000c0122e0142037fffd83234", "320012200000500000c0152e01420300de264734",
+         "32001e200000b000ffc0141804420200f0420301074205016e42060157199134", "encoded=222", "320037200000b300ffc014150c400001400103400203400601400701402800403500405901413600420100f042110015440e00010311d39e34", 0x2e, 222},
+    };
+    for (const auto &c : captures)
+    {
+        Fixture f(0, Mode::Heat, true, true, "20.00.00");
+        f.model.options.debug = true;
+        f.send(c.value / 10.0f);
+        // Choose the next real Packet::create sequence number to match the capture.
+        unsigned attempts = 0;
+        while (Packet::create(Address::parse("20.00.00"), DataType::Read, MessageNumber::VAR_in_temp_external_f, 0).command.packetNumber != c.pn - 1)
+            assert(++attempts < 256);
+        if (c.stop)
+        {
+            auto stop = raw_packet(c.stop);
+            f.model.observe(stop);
+            f.reason(c.pn == 0x28 ? "unit_off" : "mode_changed");
+        }
+        else f.model.enable(false);
+        f.model.update(); f.target.deliver();
+        assert(f.target.sent.back().encode() == hex_to_bytes(c.tx));
+        vector<string> lines;
+        auto previous = std::move(esphome::test_log_sink);
+        esphome::test_log_sink = [&](const char *, const char *, const string &line) { lines.push_back(line); };
+        auto response = raw_packet(c.rx);
+        f.model.observe(response);
+        assert(string(f.model.state().release_status) == "response_received_unverified");
+        auto report = raw_packet(c.report);
+        f.target.now += 3000;
+        f.model.observe(report);
+        esphome::test_log_sink = std::move(previous);
+        bool rx = false, value = false, notification = false;
+        for (const auto &line : lines)
+        {
+            if (line.find("event=rx ") != string::npos && line.find("type=5") != string::npos)
+                rx = line.find("correlated=0 release_correlated=1") != string::npos;
+            if (line.find("event=rx_value msg=4203") != string::npos && line.find(c.log_value) != string::npos)
+                value = line.find("correlated=0 release_correlated=1") != string::npos;
+            if (line.find("event=rx ") != string::npos && line.find("type=4") != string::npos)
+                notification = line.find("release_correlated=0") != string::npos;
+        }
+        assert(rx && value && notification);
+        assert(!f.model.state().enabled && !f.model.state().reported_match);
+    }
+}
+
+static void release_retry_ignores_outdoor_burst()
+{
+    // Missing Response traces were from a separate YAML sender, not release writes.
+    // Replay the unrelated outdoor notifications during a simulated release timeout.
+    Fixture f(0, Mode::Heat, true, true);
+    begin_release(f);
+    for (const auto *raw : {
+        "320037100000b000ffc0148a0c823f00c8800102800302808d00803f008243000082350000805e018031008248ffff801a0182d40000777734",
+        "320037100000b000ffc014720c823f00c8800100800302808d00803f008243000082350000805e008031008248ffff801a0082d40000a30534"})
+    {
+        auto packet = raw_packet(raw);
+        f.model.observe(packet);
+    }
+    f.target.now += f.model.options.response_timeout;
+    f.model.update();
+    assert(f.target.pending.size() == 1);
+    f.target.deliver();
+    auto reply = f.response();
+    reply.messages[0].value = 224;
+    observe(f.model, reply);
+    f.target.now += f.model.options.response_timeout;
+    f.model.update();
+    assert(f.target.sent.size() == 3 && f.target.pending.empty());
+    assert(string(f.model.state().release_status) == "response_received_unverified");
+    assert(!f.model.state().enabled && !f.model.state().reported_match);
+}
+
 static void multi_device_and_decoder()
 {
     Fixture f;
@@ -778,6 +1015,13 @@ int main()
         {"release response correlation and timeout", release_response_correlation},
         {"custom local identity rejected", experimental_sender_rejects_custom_local_identity},
         {"release guards and no boot reset", release_guards_and_reboot},
+        {"release retry bounded and rollover-safe", release_retry_is_bounded},
+        {"release retry opt-in and ACK/NACK/Response suppression", release_retry_only_without_ack_or_response},
+        {"late release reply cancels queued retry", release_retry_late_reply_cancels_queued_write},
+        {"old release reply ignored after retry transmission", release_retry_ignores_first_reply_after_second_send},
+        {"release retry guards and reboot", release_retry_guard_failures_are_terminal},
+        {"Lukas raw release frames and debug correlation", release_raw_replay_and_debug_correlation},
+        {"outdoor burst replay and successful guarded retry", release_retry_ignores_outdoor_burst},
         {"multiple units/decoder integration", multi_device_and_decoder},
     };
     for (const auto &test : tests) { test.second(); cout << "PASS " << test.first << endl; }

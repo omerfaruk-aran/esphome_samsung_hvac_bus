@@ -53,6 +53,7 @@ namespace samsung_ac
         const auto &o = options;
         config_valid_ = valid_address(address_, 0x20) && valid_address(source_, 0x50) &&
             Address::get_my_address().to_string() == "80.ff.00" &&
+            (!o.release_retry || o.release_on_stop) &&
             o.update_interval >= 30000 && o.update_interval <= 300000 &&
             o.max_age >= o.update_interval && o.max_age <= 7200000 &&
             o.observe_for >= 30000 && o.observe_for <= 300000 &&
@@ -229,11 +230,7 @@ namespace samsung_ac
         }
         if (!state_.enabled)
         {
-            if (release_awaiting_response_ && now - release_sent_at_ >= options.response_timeout)
-            {
-                release_awaiting_response_ = false;
-                finish_release("no_response_unverified");
-            }
+            advance_release(now);
             service_release();
             return;
         }
@@ -328,8 +325,10 @@ namespace samsung_ac
     {
         if (!options.release_on_stop || !release_needed_ || release_pending_)
             return;
-        // Never repeat an attempt or send a speculative reset after an ESP reboot.
+        // A new release budget requires an actual measurement in this boot.
         release_needed_ = false;
+        release_attempts_ = 0;
+        release_ack_seen_ = false;
         if (!config_valid_ || conflict_ || !target_->is_bus_ready())
         {
             finish_release("blocked_unverified");
@@ -342,15 +341,54 @@ namespace samsung_ac
         state_.release_status = "pending";
     }
 
+    void ExternalRoomTemperature::set_release_status(const char *status)
+    {
+        state_.release_status = status;
+        ESP_LOGW(EXTERNAL_TEMP_TAG, "device=%s event=release status=%s attempts=%u fallback=unverified",
+                 address_.c_str(), status, static_cast<unsigned>(release_attempts_));
+        notify();
+    }
+
     void ExternalRoomTemperature::finish_release(const char *status)
     {
         release_pending_ = false;
         release_queued_ = false;
+        release_awaiting_response_ = false;
         ++release_generation_;
-        state_.release_status = status;
-        ESP_LOGW(EXTERNAL_TEMP_TAG, "device=%s event=release status=%s fallback=unverified",
-                 address_.c_str(), status);
-        notify();
+        set_release_status(status);
+    }
+
+    void ExternalRoomTemperature::advance_release(uint32_t now)
+    {
+        if (!release_awaiting_response_ && !release_pending_)
+            return;
+        if (conflict_ || !config_valid_ || !target_->is_bus_ready())
+        {
+            finish_release("blocked_unverified");
+            return;
+        }
+        if (release_pending_ && now - release_requested_at_ >= QUEUE_TIMEOUT)
+        {
+            finish_release("timeout_unverified");
+            return;
+        }
+        if (!release_awaiting_response_ || now - release_sent_at_ < options.response_timeout)
+            return;
+        // Only a completely unanswered first transmission is eligible. An ACK is
+        // not restoration evidence, but is enough to suppress duplicate writes.
+        if (!options.release_retry || release_attempts_ != 1 || release_ack_seen_ ||
+            now - release_sent_at_ >= options.response_timeout + QUEUE_TIMEOUT)
+        {
+            finish_release("no_response_unverified");
+            return;
+        }
+        release_awaiting_response_ = false;
+        release_pending_ = true;
+        release_queued_ = false;
+        ++release_generation_;
+        // Bound the retry queue window from the original deadline, not a delayed loop.
+        release_requested_at_ = release_sent_at_ + options.response_timeout;
+        set_release_status("retry_pending");
     }
 
     void ExternalRoomTemperature::service_release()
@@ -374,10 +412,10 @@ namespace samsung_ac
         auto packet = Packet::create(Address::parse(address_), DataType::Write,
                                      MessageNumber::VAR_in_temp_external_f, RELEASE_VALUE);
         packet.sa = Address::parse(source_);
-        release_packet_number_ = packet.command.packetNumber;
+        const uint8_t packet_number = packet.command.packetNumber;
         const uint32_t ticket = release_generation_;
         release_queued_ = true;
-        const bool accepted = target_->publish_data_once_guarded(release_packet_number_, packet.encode(),
+        const bool accepted = target_->publish_data_once_guarded(packet_number, packet.encode(),
             [this, ticket]() {
                 if (!release_pending_ || ticket != release_generation_ || state_.enabled)
                     return false;
@@ -393,14 +431,24 @@ namespace samsung_ac
                 }
                 return true;
             },
-            [this, ticket]() {
+            [this, ticket, packet_number]() {
                 if (!release_pending_ || ticket != release_generation_)
                     return;
                 release_sent_ = true;
                 release_awaiting_response_ = true;
+                release_pending_ = false;
+                release_queued_ = false;
+                ++release_generation_;
+                release_packet_number_ = packet_number;
                 release_sent_at_ = target_->get_miliseconds();
+                release_ack_seen_ = false;
+                if (++release_attempts_ == 1)
+                {
+                    first_release_packet_number_ = packet_number;
+                    first_release_sent_at_ = release_sent_at_;
+                }
                 // TX, ACK or a normal report cannot establish physical sensor restoration.
-                finish_release("sent_unverified");
+                set_release_status("sent_unverified");
             });
         if (!accepted && release_pending_ && ticket == release_generation_)
             finish_release("queue_rejected_unverified");
@@ -417,8 +465,10 @@ namespace samsung_ac
         const int16_t encoded = static_cast<int16_t>(packet.messages[0].value);
         return (state_.transmissions && now - state_.sent_at <= QUEUE_TIMEOUT &&
                 packet.command.packetNumber == last_sent_packet_number_ && encoded == last_sent_encoded_) ||
-               (release_sent_ && now - release_sent_at_ <= QUEUE_TIMEOUT &&
-                packet.command.packetNumber == release_packet_number_ && encoded == RELEASE_VALUE);
+               (release_sent_ && encoded == RELEASE_VALUE &&
+                ((now - release_sent_at_ <= QUEUE_TIMEOUT && packet.command.packetNumber == release_packet_number_) ||
+                 (release_attempts_ == 2 && now - first_release_sent_at_ <= QUEUE_TIMEOUT &&
+                  packet.command.packetNumber == first_release_packet_number_)));
     }
 
     void ExternalRoomTemperature::compare_report()
@@ -468,6 +518,7 @@ namespace samsung_ac
                 ESP_LOGW(EXTERNAL_TEMP_TAG, "device=%s event=controller_observed source=%s reason=controller_conflict restart_after_manual_review=required",
                          address_.c_str(), source.c_str());
                 fault("controller_conflict");
+                advance_release(target_->get_miliseconds());
             }
             return;
         }
@@ -484,19 +535,18 @@ namespace samsung_ac
             ESP_LOGVV(EXTERNAL_TEMP_TAG, "device=%s RX_validated=%s", address_.c_str(), bytes_to_hex(copy.encode()).c_str());
         }
         // A release Response can echo the previous external value, not the marker.
-        // Correlate only the target, destination, packet number, 0x4203 field and deadline.
-        // A Response is evidence of delivery, never proof of physical sensor restoration.
-        if (release_awaiting_response_ && !state_.enabled && dest == source_ &&
+        // A late reply to the first attempt can cancel a queued retry, but only
+        // within the bounded queue window and before the retry is actually sent.
+        if (!state_.enabled)
+            advance_release(now);
+        bool release_correlated = false;
+        const bool retry_queued = release_pending_ && release_attempts_ == 1;
+        if ((release_awaiting_response_ || retry_queued) && !state_.enabled && dest == source_ &&
             packet.command.packetNumber == release_packet_number_)
         {
-            if (now - release_sent_at_ >= options.response_timeout)
+            if (type == DataType::Nack)
             {
-                release_awaiting_response_ = false;
-                finish_release("no_response_unverified");
-            }
-            else if (type == DataType::Nack)
-            {
-                release_awaiting_response_ = false;
+                release_correlated = true;
                 finish_release("nack_unverified");
             }
             else if (type == DataType::Response &&
@@ -504,8 +554,15 @@ namespace samsung_ac
                          return m.messageNumber == MessageNumber::VAR_in_temp_external_f && m.type == MessageSetType::Variable;
                      }))
             {
-                release_awaiting_response_ = false;
+                release_correlated = true;
                 finish_release("response_received_unverified");
+            }
+            else if (type == DataType::Ack)
+            {
+                release_correlated = true;
+                release_ack_seen_ = true;
+                if (retry_queued)
+                    finish_release("no_response_unverified");
             }
         }
         const bool correlated = state_.enabled && dest == source_ && packet.command.packetNumber == packet_number_ &&
@@ -513,11 +570,11 @@ namespace samsung_ac
         const bool relevant = std::any_of(packet.messages.begin(), packet.messages.end(), [](const MessageSet &m) {
             return m.messageNumber == MessageNumber::VAR_in_temp_external_f || m.messageNumber == MessageNumber::VAR_in_temp_room_f;
         });
-        if (options.debug && (correlated || relevant))
+        if (options.debug && (correlated || release_correlated || relevant))
         {
-            ESP_LOGD(EXTERNAL_TEMP_TAG, "device=%s ms=%lu event=rx source=%s dest=%s type=%u pn=%u correlated=%d",
+            ESP_LOGD(EXTERNAL_TEMP_TAG, "device=%s ms=%lu event=rx source=%s dest=%s type=%u pn=%u correlated=%d release_correlated=%d",
                      address_.c_str(), static_cast<unsigned long>(now), source.c_str(), dest.c_str(),
-                     static_cast<unsigned>(type), packet.command.packetNumber, correlated);
+                     static_cast<unsigned>(type), packet.command.packetNumber, correlated, release_correlated);
         }
         if (correlated && type == DataType::Nack)
         {
@@ -538,8 +595,8 @@ namespace samsung_ac
             if (options.debug && (message.messageNumber == MessageNumber::VAR_in_temp_external_f ||
                                  message.messageNumber == MessageNumber::VAR_in_temp_room_f))
             {
-                ESP_LOGD(EXTERNAL_TEMP_TAG, "device=%s event=rx_value msg=%04x encoded=%ld correlated=%d",
-                         address_.c_str(), static_cast<unsigned>(message.messageNumber), message.value, correlated);
+                ESP_LOGD(EXTERNAL_TEMP_TAG, "device=%s event=rx_value msg=%04x encoded=%ld correlated=%d release_correlated=%d",
+                         address_.c_str(), static_cast<unsigned>(message.messageNumber), message.value, correlated, release_correlated);
             }
             if (type == DataType::Notification)
             {

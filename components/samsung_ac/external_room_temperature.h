@@ -23,6 +23,7 @@ namespace samsung_ac
         float tolerance = 0.5f;
         // Experimental, explicitly opted in for a supervised model-specific pilot only.
         bool release_on_stop = false;
+        bool release_retry = false;
         bool debug = false;
         bool debug_raw = false;
     };
@@ -98,12 +99,18 @@ namespace samsung_ac
         bool release_queued_ = false;
         bool release_sent_ = false;
         bool release_awaiting_response_ = false;
+        bool release_ack_seen_ = false;
+        uint8_t release_attempts_ = 0;
+        uint8_t first_release_packet_number_ = 0;
+        uint32_t first_release_sent_at_ = 0;
         uint32_t release_generation_ = 0;
         uint32_t release_requested_at_ = 0;
         uint32_t release_sent_at_ = 0;
         uint8_t release_packet_number_ = 0;
         void request_release();
         void service_release();
+        void advance_release(uint32_t now);
+        void set_release_status(const char *status);
         void finish_release(const char *status);
 
         static bool valid_address(const std::string &address, uint8_t klass);

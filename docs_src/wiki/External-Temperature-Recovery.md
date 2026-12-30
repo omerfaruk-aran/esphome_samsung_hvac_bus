@@ -1,9 +1,9 @@
 # Internal sensor restoration after external temperature injection
 
-Investigation dates: 2026-11-04 through 2026-12-30. Scope: PR #406, NASA F1/F2 sender.
-**One community installation has re-tested revision `032e0b0` successfully in heating, including three independently distinguishable physical releases. The synchronized revision has not been tested on live hardware.**
+Investigation dates: 2026-11-04 through 2026-12-31. Scope: PR #406, NASA F1/F2 sender.
+**One community installation has re-tested revision `032e0b0` successfully in heating, including three independently distinguishable physical releases. The updated release/retry revision has not been tested on live hardware.**
 
-## Decision — updated 2026-12-30
+## Decision — updated 2026-12-31
 
 The November finding below remains historical: no manufacturer-documented,
 model-independent release was identified then. New community evidence changes the
@@ -26,20 +26,27 @@ the current ESP boot, disabling or faulting the sender may queue one
 `0x7FFF` release using the existing guarded NASA single-shot transport. A
 controller conflict, unavailable bus, expiry or queue rejection blocks the
 attempt. An unsent measurement never triggers release. There is no boot-time
-release, retry, automatic rearm or power-cycle behavior. The status
+release, automatic rearm or power-cycle behavior. The status
 `sent_unverified` means only that the release frame was transmitted, not
-that the physical NTC was restored. A correlated `Response` containing `0x4203` within the configured timeout changes the status to `response_received_unverified` even if it echoes the previous external value, as observed by Lukas. Missing or negative responses give `no_response_unverified` or `nack_unverified`; none trigger automatic retries.
+that the physical NTC was restored. A correlated `Response` containing `0x4203` within the configured timeout changes the status to `response_received_unverified` even if it echoes the previous external value, as observed by Lukas. Missing or negative responses give `no_response_unverified` or `nack_unverified`.
+The new separate `experimental_release_retry` switch in YAML defaults to false
+and requires release opt-in. It allows one additional guarded release only after
+the first actual transmission times out without a matched Response/ACK/NACK.
+The retry queue expires five seconds after the first response deadline; a late
+matched reply cancels the queued retry, and an observed bus loss or controller
+conflict blocks it. No response, ACK or retry proves physical restoration.
+See [release configuration and logging](External-Room-Temperature.md#experimental-release-default-off).
 
 Keep PR #406 in draft. Unattended/production operation remains blocked; a
 crashed/unpowered ESP cannot send a release. Before any hardware test, establish
-an independent manufacturer-appropriate stop/recovery procedure. [The preceding draft revision was tested by Lukas](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8200881447): 32/32 correlated writes in heating, manual release returned to the internal reading, and off/fan responses were received without conclusive physical restoration. [The next revision was re-tested](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222387485) in heating on the same installation: 29 normal writes and 3 releases received correlated Responses (32/32), 28 completed normal reports matched, and all three releases (manual disable, power off, fan mode) restored the separately visible internal reading. These are reported results on one system, not a universal guarantee; cooling, other firmware and the synchronized draft remain unverified. Two of 386 writes on a separate queued sender had no Response due to possible bus collisions. A lost one-shot release remains unverified and the independent recovery procedure must be used. [Another tester reports a roughly 3 K difference](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222905249) between 0x4203 and 0x4204, with changes during thermostat transitions; a verified per-device offset cannot be inferred yet.
+an independent manufacturer-appropriate stop/recovery procedure. [The preceding draft revision was tested by Lukas](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8200881447): 32/32 correlated writes in heating, manual release returned to the internal reading, and off/fan responses were received without conclusive physical restoration. [The next revision was re-tested](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222387485) in heating on the same installation: 29 normal writes and 3 releases received correlated Responses (32/32), 28 completed normal reports matched, and all three releases (manual disable, power off, fan mode) restored the separately visible internal reading. These are reported results on one system, not a universal guarantee; cooling, other firmware and the synchronized draft remain unverified. Two of 386 writes on a separate queued sender had no Response due to possible bus collisions. [Raw logs](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8234399993) show three matching Responses with the previous external temperatures and subsequent notifications consistent with the internal sensor, plus two unrelated outdoor-unit broadcasts following missed normal-write Responses on the separate YAML sender. No release loss was recorded there and the collision cause is not proven. The new draft replays these captures offline; the original single-shot release remains the default and the retry is untested on hardware. Independent recovery must still be available. [Another tester reports a roughly 3 K difference](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222905249) between 0x4203 and 0x4204, with changes during thermostat transitions; a verified per-device offset cannot be inferred yet.
 
 ## Three different outcomes
 
 | Outcome | Evidence required | Current implementation |
 | --- | --- | --- |
 | Stop transmission | No new writes; queued generations canceled | `enable(false)`, faults, and send-time guards stop this sender. This does not clear a value already held by the indoor unit. |
-| Change selected sensor | Model-specific selection semantics and readback | Optional one-shot release attempt; echoing a value or displaying it does not identify the physical sensor selected in every control path. |
+| Change selected sensor | Model-specific selection semantics and readback | Optional release attempt (one additional attempt only with separate opt-in); echoing a value or displaying it does not identify the physical sensor selected in every control path. |
 | Restore physical NTC control | Independently measured room conditions and regulation response in each mode, with known configuration and no injector | Unverified. An OFF switch, reboot, ACK, `Response 0x4203`, or matching `Notification 0x4204` cannot certify this. |
 
 ## Evidence matrix
@@ -96,7 +103,7 @@ existing configuration cannot support the test without those changes, stop here.
 | ESP reboot | New instance starts OFF; prior session is not restored | Indoor state is not reset by ESP reboot. Do not rearm to conceal the hazard. |
 | ESP crash, power loss or failed transceiver | Software watchdog/fault handling may not execute; no reliable final packet | Unit may keep operating with a frozen temperature. Recovery cannot depend on the failed ESP, HA, or the same bus. |
 | AC or whole-system power loss / partial restoration | Sender remains OFF after an ESP restart; a running ESP detects only the status it receives | Do not assume all indoor/outdoor/controllers lost power together, that the latch cleared, or that auto-restart is safe. Isolate and verify using the exact manufacturer procedure. |
-| Bus busy, lost packets, conflict or duplicate address | Guarded send expiry; no retries; echo/report timeout; observed `0x50`/`0x62` conflicts block until restart/review | Silent controllers/identical frames may evade detection. Another controller can continue writing. Passive absence is not ownership proof. |
+| Bus busy, lost packets, conflict or duplicate address | Guarded send expiry; no measurement retries; one optional release retry after no reply; echo/report timeout; observed `0x50`/`0x62` conflicts block until restart/review | Silent controllers/identical frames may evade detection. Another controller can continue writing. Passive absence is not ownership proof. |
 | Value latches; heating or cooling diverges | Fault disables this sender; OFF and invalidated evidence are diagnostic only | Could sustain heating/cooling. Independent thermometer, continuously attending operator and manufacturer-approved physical stop are required. |
 
 Stopping an active injector removes future updates, including potentially useful
@@ -151,7 +158,7 @@ but do not certify it or prove that persistent sensor-selection options were cle
 
 ## Offline regression boundary
 
-The descriptions and results dated 2026-11-04 in this section are historical. The December opt-in release path is additionally covered by native tests for exact wire encoding, manual disable and stale/invalid input, unverified status, cancellation, rejection, timeout, conflicting controllers, and no startup release.
+The descriptions and results dated 2026-11-04 in this section are historical. The December opt-in release path is additionally covered by native tests for exact wire encoding, manual disable and stale/invalid input, unverified status, cancellation, rejection, timeout, conflicting controllers, no startup release, raw capture replay, bounded retry, late replies and debug correlation.
 
 ### Existing implementation reviewed
 

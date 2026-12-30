@@ -1,6 +1,6 @@
 # External room temperature (NASA, experimental)
 
-**Supervised experiments only. One community heating installation has passed a re-test of revision `032e0b0`, including physical release in three cases. The synchronized revision still needs device validation; production use remains blocked.**
+**Supervised experiments only. One community heating installation has passed a re-test of revision `032e0b0`, including physical release in three cases. The updated release/retry revision still needs device validation; production use remains blocked.**
 This optional feature sends an external Celsius measurement to one NASA F1/F2 indoor
 unit. It is disabled by default, including after every ESP restart. It does not
 change the climate entity's setpoint, temperature offset, display-light switch, or
@@ -87,6 +87,8 @@ samsung_ac:
         maximum: 40
         max_step: 5
         tolerance: 0.5
+        experimental_release_on_stop: false
+        experimental_release_retry: false
         debug: true
         debug_raw: false
         enable_switch:
@@ -203,23 +205,54 @@ commands remain available to the operator; their power/mode reports invalidate a
 active injection session. Sensor-step validation retains its last accepted baseline
 across sessions; investigate a large discontinuity instead of repeatedly rearming.
 
-## Experimental one-shot release (default OFF)
+## Experimental release (default OFF)
 
 `experimental_release_on_stop: true` is a separate per-unit opt-in for supervised
 validation only. Keep it absent/false for ordinary passive or existing draft tests.
 After an actual external temperature write in this ESP boot, a manual disable or
-session fault requests a single NASA `Write 0x4203 = 0x7FFF` from the same
-configured source to the individual indoor address. It cancels any pending normal
-write first. If the bus is unavailable, a conflicting controller is observed,
-the queue rejects the operation or its five-second deadline expires, it does not
-retry. It cannot issue a release after power loss or reboot, and cannot guarantee
-that a delivered frame is obeyed. No installer settings, `0x8000`, or
-`0xFFFF` are sent. The regular temperature checks and manual re-arm requirements
-remain in place.
+session fault requests a NASA `Write 0x4203 = 0x7FFF` from the same configured
+source to the individual indoor address. It cancels any pending normal write
+first. If the bus is unavailable, a conflicting controller is observed, the queue
+rejects the operation or its five-second deadline expires, the attempt stops.
+It cannot issue a release after power loss or reboot and cannot guarantee that
+a delivered frame is obeyed. No installer settings, `0x8000`, or `0xFFFF` are sent.
 
-When opted in, the status diagnostic appends `release=pending`,
+`experimental_release_retry: true` is a **second, independent opt-in (default
+false)** requiring `experimental_release_on_stop: true`. It permits at most one
+additional release frame after the first was actually transmitted and its
+`response_timeout` expired without a correlated Response, ACK or NACK. It uses a
+new packet number and the same silence-gated guard, with a five-second queue
+window measured from the original response deadline. A late correlated reply to
+the first attempt cancels a queued retry before it is transmitted; after the
+second transmission only its packet number can complete the transaction.
+Controller conflict, observed bus loss, queue rejection or expiry aborts the
+attempt without further retries. No boot-time release, repeated disable-triggered
+retry or automatic rearm occurs. Ordinary measurement writes never retry.
+The default remains a single release attempt. Do not enable the retry without
+a supervised, independent recovery procedure.
+
+The status diagnostic appends `release=pending`, `release=retry_pending`,
 `release=sent_unverified`, `release=response_received_unverified`,
-`release=no_response_unverified`, `release=nack_unverified`, or a blocked/timeout/rejected unverified result. A release Response must match the target, destination, packet number and `0x4203` within the response timeout; the payload can contain the previous temperature. No automatic retries occur and a new session cannot start during the response window. In the same installation, a separate queued YAML sender had 2 missing Responses out of 386 writes (0.5%); another sender may start a transmission after our queue has found silence. A release without a Response remains unverified. Do not assume the indoor sensor has recovered or automatically resend the release; independent recovery is required. A guarded, bounded retransmission remains a possible future improvement after model-specific evidence and collision/recovery tests.
+`release=no_response_unverified`, `release=nack_unverified`, or a blocked/timeout/rejected
+unverified result. A Response must match the target, destination, packet number
+and Variable `0x4203`; the payload can contain the previous temperature.
+`release_correlated=1` in DEBUG identifies a matching release Response/ACK/NACK
+separately from normal measurement `correlated`. WARN release logs show the
+number of actual attempts (`attempts=1` or `attempts=2`). A correlated ACK
+suppresses a retry but does not satisfy the response deadline; it remains
+`no_response_unverified` if no matching Response follows.
+
+[Lukas supplied the raw captures](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8234399993):
+all three release Responses echoed the previous external value (22.5, 22.4,
+22.2 °C) rather than `0x7FFF`; subsequent notifications showed 26.6, 26.6,
+26.3 °C respectively, consistent with the observed internal sensor on his system.
+In his separate queued YAML sender, 2 of 386 normal writes had no Response; both
+were followed by an outdoor notification despite more than one second of prior
+bus silence. The logs do not prove which transmission was lost or corrupted.
+The new retry has offline coverage, not live hardware validation. A missing
+Response or a sent/received release remains unverified; do not delay independent
+recovery while waiting for it.
+
 Even a received ACK or normal temperature report does not prove the selected
 sensor. Verify independent room measurements and actual control response in
 each operating mode before considering the model supported. Cached HA values
@@ -267,7 +300,7 @@ compare the actual regulation response with a separate physical thermometer.
 
 Exercise disconnect, NaN/out-of-range source, stale source, power/mode changes,
 missing echo/report, restart and manual disable while attended. Expect the sender
-to stop; if the pilot option is enabled and bus conditions allow, a single release is attempted. Separately determine whether the **unit** still holds the injected value.
+to stop; if the pilot option is enabled and bus conditions allow, a release is attempted (at most two actual transmissions only with the separate retry opt-in). Separately determine whether the **unit** still holds the injected value.
 Do not infer safe fallback from an OFF switch, ACK, matching report, or lack of new
 writes. No physical test, deployed firmware, flash or recovery procedure has been
 performed or certified by the offline regression tests.
@@ -278,7 +311,7 @@ Run `test/test_external_temperature.cmd` on Windows with g++ available, or
 `sh test/test_external_temperature.sh` on Linux. The native suite covers disabled
 startup/rearm, signed encoding/CRC, Cool/Heat evidence fixtures, exact correlation,
 ACK/NACK, invalid/stale inputs, rollover, queue guards/timeouts, conflicts, operating
-state changes and multi-unit isolation. Run the real ESPHome schema test
+state changes, multi-unit isolation, the three CRC-validated release captures, outdoor notification replay, bounded opt-in retry, late-reply cancellation and release debug correlation. Run the real ESPHome schema test
 `python test/test_external_temperature_schema.py` alongside the existing NASA,
 display, Non-NASA queue and climate custom-mode regressions. The existing Arduino
 and ESP-IDF CI configs include an unavailable test source and all diagnostics to

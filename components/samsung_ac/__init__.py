@@ -347,6 +347,8 @@ def validate_external(config):
         raise cv.Invalid("temperature limits must be finite")
     if config["enable_switch"]["restore_mode"] != "DISABLED":
         raise cv.Invalid("external temperature must start disabled; restore_mode must be DISABLED")
+    if config["experimental_release_retry"] and not config["experimental_release_on_stop"]:
+        raise cv.Invalid("experimental_release_retry requires experimental_release_on_stop")
     if config["minimum"] >= config["maximum"]:
         raise cv.Invalid("minimum must be below maximum")
     if config["max_age"] < config["update_interval"]:
@@ -378,6 +380,7 @@ EXTERNAL_TEMPERATURE_SCHEMA = cv.All(
         cv.Optional("max_step", default=5): cv.float_range(min=0.1, max=20),
         cv.Optional("tolerance", default=0.5): cv.float_range(min=0.1, max=2),
         cv.Optional("experimental_release_on_stop", default=False): cv.boolean,
+        cv.Optional("experimental_release_retry", default=False): cv.boolean,
         cv.Optional("debug", default=False): cv.boolean,
         cv.Optional("debug_raw", default=False): cv.boolean,
         **{cv.Optional(key): sensor.sensor_schema(
@@ -968,6 +971,7 @@ async def to_code(config):
             cg.add(controller.set_limits(*(ext[key] for key in ("minimum", "maximum", "max_step", "tolerance"))))
             cg.add(controller.set_logging(ext["debug"], ext["debug_raw"]))
             cg.add(controller.set_release_on_stop(ext["experimental_release_on_stop"]))
+            cg.add(controller.set_release_retry(ext["experimental_release_retry"]))
             for key, method in (("input_temperature", "set_input_sensor"), ("sent_temperature", "set_sent_sensor"),
                                 ("reported_temperature", "set_reported_sensor"), ("failures", "set_failures_sensor")):
                 if key in ext:
