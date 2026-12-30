@@ -89,7 +89,7 @@ The inverter voltage sensor reports DC-link voltage, not AC mains voltage. On mo
 
 ### Power per indoor unit (multi split, an estimate)
 
-No NonNASA message carries the consumption of one indoor unit. `non_nasa_power_split` divides the power of the outdoor unit over the indoor units that are switched on and publishes each unit's share in W as custom sensor `0xFFF0` of that unit. The shares always add up to the outdoor power; how it divides between the units is a guess, made in one of three ways:
+**Experimental, opt-in (disabled by default).** No known NonNASA message carries the consumption of one indoor unit. `non_nasa_power_split` divides the reported power of the outdoor unit over the indoor units that are switched on and publishes each unit's estimated share in W as custom sensor `0xFFF0` of that unit. At each power update with fresh indoor states the shares add up to the reported outdoor power. The outdoor total is unchanged, and may itself be estimated (e.g. CmdF3). Do not use these room-level estimates as independent electricity measurements or add them to the outdoor total in Home Assistant's Energy dashboard. Three methods are available:
 
 | `non_nasa_power_split` | Weight of an indoor unit | From |
 |---|---|---|
@@ -97,10 +97,10 @@ No NonNASA message carries the consumption of one indoor unit. `non_nasa_power_s
 | `valve` | Steps its expansion valve is open beyond 80, its resting position | `f1`, valve A to D for address `00` to `03` |
 | `heat` | Coil temperature (mean of pipe in and pipe out) against room temperature, times fan speed | `2f` (or `20`), `23` |
 
-- While a unit that is on has not reported what its weight needs, or no unit has a weight (the compressor runs on after the last unit is satisfied), the power is divided evenly over the units that are on. With every unit off, the standby power is divided evenly over all.
+- While a unit that is on has not reported a fresh, supported weight (including unknown capacity levels), or no unit has a weight (the compressor runs on after the last unit is satisfied), the power is divided evenly over the units that are on. With every unit off, the standby power is divided evenly over all.
 - `valve` assumes that the pipes are connected in order (port A to the unit with address `00`, and so on). That was found on one system (AJ080RCJ4EG) by running one unit at a time; on another model or with pipes connected in another order it may not hold. Check it the same way before relying on `valve`: custom sensors `0xF104` to `0xF10A` show the four valves. An address above `03` has no valve here and makes the split even.
-- A unit that has been silent for two minutes no longer takes part and its share is set to 0. When the outdoor unit stops reporting its power for two minutes, every share is set to 0, so an energy sensor on top stops counting.
-- The shares come from the power of one outdoor unit, the first address that reports it (a Non-NASA bus has one).
+- A unit that has been silent for two minutes no longer takes part and its share is set to 0, even if the next power message has not arrived. The remaining shares are recalculated on the next power update. When the outdoor unit stops reporting its power for two minutes, every share is set to 0, so an integration sensor stops accumulating from the last known power. Energy during gaps is not a measurement.
+- Supported topology: one outdoor unit per Non-NASA bus; the first address that reports power is selected until it times out. Valve weights must come from that same outdoor address. Multiple independent outdoor units on one bus are not supported for power allocation.
 - For the energy per unit put an ESPHome `integration` sensor on the custom sensor (see `example.yaml`).
 
 One night of heating on an AJ080RCJ4EG with four AR09RXWXCWKNEU (12 h 23 min, 6.81 kWh by `a5`), replayed with each of the three; share of each unit in the energy the weights could assign:
@@ -111,4 +111,4 @@ One night of heating on an AJ080RCJ4EG with four AR09RXWXCWKNEU (12 h 23 min, 6.
 | `valve` | 62 % | 10 % | 25 % | 3 % | 0.44 kWh |
 | `heat` | 48 % | 6 % | 42 % | 4 % | 0.33 kWh |
 
-`capacity` and `valve` agree within 3 to 8 points in every hour, which is no independent confirmation: the outdoor unit sets the valves from the requests. `heat` moves 12 points from unit 1 to unit 3 and differs from `capacity` by 17 to 36 points in single hours. Which is nearest to the truth is not known: it would take a measurement per room (airflow and air temperature in and out). Reports from other systems are welcome.
+`capacity` and `valve` agree within 3 to 8 points in every hour, which is no independent confirmation: the outdoor unit sets the valves from the requests. `heat` moves 12 points from unit 1 to unit 3 and differs from `capacity` by 17 to 36 points in single hours. Which is nearest to the truth is not known: it would take a measurement per room (airflow and air temperature in and out). The three algorithms were replayed against logged heating data on this model and exercised by automated regression tests, not verified against independent room-level measurements. Live C++ firmware and cooling results from other Non-NASA installations are welcome.

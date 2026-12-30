@@ -105,6 +105,14 @@ namespace esphome
         debug_log_raw_bytes = value;
       }
 
+      void set_nasa_service_telemetry_enabled(bool value) { nasa_service_telemetry_enabled_ = value; }
+      bool has_nasa_service_telemetry() const override { return nasa_service_telemetry_enabled_; }
+
+      void set_debug_log_diagnostics(bool value)
+      {
+        debug_log_diagnostics = value;
+      }
+
       void set_non_nasa_keepalive(bool value)
       {
         non_nasa_keepalive = value;
@@ -290,6 +298,18 @@ namespace esphome
                                  { dev->update_custom_sensor(message_number, value); });
       }
 
+      bool wants_nasa_service_telemetry(const std::string &address, uint16_t code) override
+      {
+        const auto *device = find_device(address);
+        return device != nullptr && device->has_nasa_service_entity(code);
+      }
+
+      void set_nasa_service_telemetry(const std::string &address, uint16_t code, const NasaServiceValue &value) override
+      {
+        execute_if_device_exists(address, [code, &value](Samsung_AC_Device *dev)
+                                 { dev->update_nasa_service_telemetry(code, value); });
+      }
+
       void set_error_code(const std::string address, int value) override
       {
         execute_if_device_exists(address, [value](Samsung_AC_Device *dev)
@@ -339,6 +359,7 @@ namespace esphome
         return nullptr;
       }
 
+      bool nasa_service_telemetry_enabled_{false};
       std::map<std::string, Samsung_AC_Device *> devices_;
       DeviceStateTracker<Mode> state_tracker_{1000};
       std::set<std::string> addresses_;

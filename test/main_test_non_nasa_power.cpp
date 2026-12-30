@@ -56,9 +56,9 @@ static string cmd2f(uint8_t src, uint16_t room, uint16_t pipe_in, uint16_t pipe_
     return frame(src, 0xc8, 0x2f, {0, 0, (uint8_t)(room >> 8), (uint8_t)room, (uint8_t)(pipe_in >> 8), (uint8_t)pipe_in,
                                    (uint8_t)(pipe_out >> 8), (uint8_t)pipe_out});
 }
-static string f1(uint16_t a, uint16_t b, uint16_t c, uint16_t d)
+static string f1(uint8_t src, uint16_t a, uint16_t b, uint16_t c, uint16_t d)
 {
-    return frame(0xc8, 0x00, 0xf1, {(uint8_t)(a >> 8), (uint8_t)a, (uint8_t)(b >> 8), (uint8_t)b, (uint8_t)(c >> 8), (uint8_t)c,
+    return frame(src, 0x00, 0xf1, {(uint8_t)(a >> 8), (uint8_t)a, (uint8_t)(b >> 8), (uint8_t)b, (uint8_t)(c >> 8), (uint8_t)c,
                                    (uint8_t)(d >> 8), (uint8_t)d});
 }
 
@@ -88,6 +88,11 @@ static void test_power_split()
 
     // capacity: before every running unit has sent Cmd40 the power is divided evenly over them
     non_nasa_power_split = NonNasaPowerSplit::Capacity;
+    // Opt-out must not collect hidden data that is only used by the opt-in feature.
+    test_process_data(a5(0xca), target);
+    assert(target.last_custom_sensor_values.count("00/65520") == 0);
+    for (uint8_t unit = 0; unit < 4; unit++)
+        test_process_data(cmd20(unit, unit != 3), target);
     test_process_data(cmd40(0x00, 27, 7), target);
     test_process_data(a5(0xca), target);
     assert(near(share(target, "00"), total / 3) && near(share(target, "02"), total / 3) && share(target, "03") == 0.0f);
@@ -100,6 +105,11 @@ static void test_power_split()
     assert(near(share(target, "01"), total * (27.0f * 11 / 16) / sum));
     assert(share(target, "02") == 0.0f && share(target, "03") == 0.0f);
     assert(near(share(target, "00") + share(target, "01") + share(target, "02") + share(target, "03"), total));
+    // An undecoded request level must not be treated as a full-capacity demand.
+    test_process_data(cmd40(0x01, 27, 6), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 3) && near(share(target, "01"), total / 3));
+
     // No unit asks for anything while the compressor runs on: evenly over the units that are on
     test_process_data(cmd40(0x00, 27, 0), target);
     test_process_data(cmd40(0x01, 27, 0), target);
@@ -108,7 +118,9 @@ static void test_power_split()
 
     // valve: steps beyond the resting 80; valve D belongs to a unit that is off
     non_nasa_power_split = NonNasaPowerSplit::Valve;
-    test_process_data(f1(170, 260, 80, 480), target);
+    test_process_data(f1(0xca, 170, 260, 80, 480), target);
+    // A valve frame from another outdoor address must not change the selected source.
+    test_process_data(f1(0xc7, 480, 80, 80, 80), target);
     test_process_data(a5(0xca), target);
     assert(near(share(target, "00"), total / 3) && near(share(target, "01"), total * 2 / 3));
     assert(share(target, "02") == 0.0f && share(target, "03") == 0.0f);
@@ -125,6 +137,27 @@ static void test_power_split()
     assert(near(share(target, "00"), total * 13600 / 18600) && near(share(target, "01"), total * 5000 / 18600));
     assert(share(target, "02") == 0.0f);
 
+    // Cooling: the absolute temperature difference has the same scaling.
+    test_process_data(cmd2f(0x00, 220, 40, 80), target);
+    test_process_data(cmd2f(0x01, 200, 100, 100), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total * 13600 / 18600));
+    assert(near(share(target, "01"), total * 5000 / 18600));
+
+    // A partial Cmd2F with a missing pipe reading must not block the complete Cmd20 fallback.
+    esphome::test_millis_value += 61000;
+    test_process_data(cmd2f(0x00, 220, 0xfe0c, 80), target);
+    for (uint8_t unit = 0; unit < 4; unit++)
+        test_process_data(cmd20(unit, unit != 3), target);
+    test_process_data(cmd2f(0x01, 200, 100, 100), target);
+    test_process_data(cmd23(0x00, 85), target);
+    test_process_data(cmd23(0x01, 50), target);
+    test_process_data(cmd23(0x02, 0), target);
+    test_process_data(a5(0xca), target);
+    // Cmd20 has room 21, two pipes at 30, hence a 9 K difference at 850 rpm.
+    assert(near(share(target, "00"), total * 7650 / 12650));
+    assert(near(share(target, "01"), total * 5000 / 12650));
+
     // Every unit off: the standby power is divided evenly over all
     for (uint8_t unit = 0; unit < 4; unit++)
         test_process_data(cmd20(unit, false), target);
@@ -140,7 +173,14 @@ static void test_power_split()
 
     // A unit that fell silent for two minutes no longer takes part, and its share goes to zero
     // so that an energy sensor on top of it stops counting
-    esphome::test_millis_value += 121000;
+    esphome::test_millis_value += 60000;
+    for (uint8_t unit = 0; unit < 3; unit++)
+        test_process_data(cmd20(unit, false), target);
+    test_process_data(a5(0xca), target);
+    esphome::test_millis_value += 61000;
+    // The indoor timeout is independent of the next outdoor report.
+    get_protocol("00")->protocol_update(&target);
+    assert(share(target, "03") == 0.0f);
     for (uint8_t unit = 0; unit < 3; unit++)
         test_process_data(cmd20(unit, false), target);
     test_process_data(a5(0xca), target);
@@ -162,6 +202,18 @@ static void test_power_split()
     test_process_data(a5(0xca), target);
     assert(near(share(target, "00"), total / 2) && near(share(target, "01"), total / 2));
     assert(share(target, "02") == 0.0f);
+
+    // Once the first outdoor power source has expired, a new source may take over.
+    // Its own valve frame must be used, never a fresh frame from the previous source.
+    non_nasa_power_split = NonNasaPowerSplit::Valve;
+    esphome::test_millis_value += 121000;
+    test_process_data(cmd20(0x00, true), target);
+    test_process_data(cmd20(0x01, true), target);
+    test_process_data(f1(0xca, 170, 260, 0, 0), target);
+    test_process_data(f1(0xc7, 260, 170, 0, 0), target);
+    test_process_data(a5(0xc7), target);
+    assert(near(share(target, "00"), total * 2 / 3));
+    assert(near(share(target, "01"), total / 3));
     non_nasa_power_split = NonNasaPowerSplit::Off;
 }
 

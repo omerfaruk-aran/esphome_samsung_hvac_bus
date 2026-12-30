@@ -231,7 +231,6 @@ namespace esphome
 
         std::map<std::string, EnergyCounter> energy_counters_;
 
-        // Feeds the one energy counter of the unit and publishes power and energy
         // Power per indoor unit of a multi split (non_nasa_power_split). No message carries the
         // consumption of one indoor unit, so the power of the outdoor unit is divided over the
         // indoor units that are switched on, by a weight that can be chosen:
@@ -241,7 +240,8 @@ namespace esphome
         //             valve A to D for address 00 to 03)
         //   heat      coil temperature (mean of pipe in and pipe out) against room temperature,
         //             times the fan speed: what the unit hands over to the room
-        // The shares always add up to the outdoor power. While a unit that is on has no weight
+        // The shares add up to the outdoor power at each power update when indoor states are fresh.
+        // While a unit that is on has no weight
         // yet, or no unit has one (the compressor runs on after the last unit is satisfied), the
         // power is divided evenly over the units that are on; with every unit off, over all.
         // Published as custom sensor POWER_SPLIT_SENSOR of each indoor unit, in W. An estimate:
@@ -262,15 +262,20 @@ namespace esphome
             float room = 0, pipe_in = 0, pipe_out = 0;
             uint32_t temperatures_at = 0;
             bool temperatures_seen = false;
+            uint32_t fine_temperatures_at = 0; // last complete valid Cmd2F trio
+            bool fine_temperatures_seen = false;
             float fan_rpm = 0;
             uint32_t fan_at = 0;
             bool fan_seen = false;
             bool published = false; // a share is standing in its sensor
         };
         std::map<std::string, PowerSplitUnit> power_split_units_;
-        float power_split_valves_[4] = {0, 0, 0, 0};
-        uint32_t power_split_valves_at_ = 0;
-        bool power_split_valves_seen_ = false;
+        struct PowerSplitValves
+        {
+            float steps[4] = {0, 0, 0, 0};
+            uint32_t at = 0;
+        };
+        std::map<std::string, PowerSplitValves> power_split_valves_;
         // The outdoor unit whose power is being divided, and when it last reported it. One bus has
         // one outdoor unit; should a second address report power, it is left out.
         std::string power_split_outdoor_;
@@ -293,9 +298,12 @@ namespace esphome
             case NonNasaPowerSplit::Valve:
             {
                 const long port = strtol(address.c_str(), nullptr, 16);
-                if (port < 0 || port > 3 || !power_split_fresh(power_split_valves_seen_, power_split_valves_at_, now))
+                const auto valves = power_split_valves_.find(power_split_outdoor_);
+                if (port < 0 || port > 3 || valves == power_split_valves_.end() ||
+                    !power_split_fresh(true, valves->second.at, now))
                     return false;
-                weight = power_split_valves_[port] > POWER_SPLIT_VALVE_REST_STEPS ? power_split_valves_[port] - POWER_SPLIT_VALVE_REST_STEPS : 0.0f;
+                const float steps = valves->second.steps[port];
+                weight = steps > POWER_SPLIT_VALVE_REST_STEPS ? steps - POWER_SPLIT_VALVE_REST_STEPS : 0.0f;
                 return true;
             }
             case NonNasaPowerSplit::Heat:
@@ -317,22 +325,30 @@ namespace esphome
             unit.published = false;
         }
 
-        // Called regularly: when the outdoor unit stops reporting its power, every share goes to zero
+        // Called regularly, independently of the next power frame. Stop integrating stale shares.
         static void power_split_expire(MessageTarget *target, uint32_t now)
         {
-            if (!power_split_power_seen_ || power_split_fresh(true, power_split_power_at_, now))
+            if (!power_split_power_seen_)
                 return;
-            power_split_power_seen_ = false;
-            power_split_outdoor_.clear();
+            const bool outdoor_expired = !power_split_fresh(true, power_split_power_at_, now);
+            if (outdoor_expired)
+            {
+                power_split_power_seen_ = false;
+                power_split_outdoor_.clear();
+            }
             for (auto &entry : power_split_units_)
-                power_split_clear(target, entry.first, entry.second);
+            {
+                if (outdoor_expired || !power_split_fresh(entry.second.state_seen, entry.second.state_at, now))
+                    power_split_clear(target, entry.first, entry.second);
+            }
         }
 
         static void publish_power_split(MessageTarget *target, const std::string &outdoor, float power_w, uint32_t now)
         {
             if (non_nasa_power_split == NonNasaPowerSplit::Off)
                 return;
-            if (power_split_fresh(power_split_power_seen_, power_split_power_at_, now) && outdoor != power_split_outdoor_)
+            power_split_expire(target, now);
+            if (power_split_power_seen_ && outdoor != power_split_outdoor_)
                 return;
             power_split_outdoor_ = outdoor;
             power_split_power_at_ = now;
@@ -360,6 +376,8 @@ namespace esphome
                 else
                     weights_known = false;
             }
+            if (known_units == 0)
+                return;
             for (auto &entry : power_split_units_)
             {
                 PowerSplitUnit &unit = entry.second;
@@ -1613,6 +1631,7 @@ namespace esphome
                     }
                 }
                 latest_command20s_[nonpacket_.src] = nonpacket_.command20;
+                if (non_nasa_power_split != NonNasaPowerSplit::Off)
                 {
                     // For the power split: whether the unit is on, and its temperatures in whole
                     // degrees while Cmd2F does not supply them
@@ -1621,13 +1640,15 @@ namespace esphome
                     split.on = nonpacket_.command20.power;
                     split.state_at = split_now;
                     split.state_seen = true;
-                    if (!cmd2f_fresh(nonpacket_.src, CMD2F_ROOM, split_now))
+                    if (!split.fine_temperatures_seen ||
+                        (uint32_t)(split_now - split.fine_temperatures_at) >= CMD2F_TIMEOUT_MS)
                     {
                         split.room = nonpacket_.command20.room_temp.to_celsius();
                         split.pipe_in = nonpacket_.command20.pipe_in.to_celsius();
                         split.pipe_out = nonpacket_.command20.pipe_out.to_celsius();
                         split.temperatures_at = split_now;
-                        split.temperatures_seen = true;
+                        split.temperatures_seen = cmd2f_valid(split.room) &&
+                                                  cmd2f_valid(split.pipe_in) && cmd2f_valid(split.pipe_out);
                     }
                 }
 
@@ -1732,7 +1753,8 @@ namespace esphome
                     seen.seen[CMD2F_PIPE_OUT] = true;
                     target->set_indoor_eva_out_temperature(nonpacket_.src, nonpacket_.command2F.pipe_out);
                 }
-                if (cmd2f_valid(nonpacket_.command2F.room_temp) && cmd2f_valid(nonpacket_.command2F.pipe_in) &&
+                if (non_nasa_power_split != NonNasaPowerSplit::Off &&
+                    cmd2f_valid(nonpacket_.command2F.room_temp) && cmd2f_valid(nonpacket_.command2F.pipe_in) &&
                     cmd2f_valid(nonpacket_.command2F.pipe_out))
                 {
                     PowerSplitUnit &split = power_split_units_[nonpacket_.src];
@@ -1741,6 +1763,8 @@ namespace esphome
                     split.pipe_out = nonpacket_.command2F.pipe_out;
                     split.temperatures_at = now;
                     split.temperatures_seen = true;
+                    split.fine_temperatures_at = now;
+                    split.fine_temperatures_seen = true;
                 }
             }
             else if (nonpacket_.cmd == NonNasaCommand::Cmd23)
@@ -1761,6 +1785,7 @@ namespace esphome
                 seen.at = millis();
                 target->set_reported_preset(nonpacket_.src, preset);
                 target->set_custom_sensor(nonpacket_.src, 0x2307, (float)nonpacket_.command23.fan_rpm);
+                if (non_nasa_power_split != NonNasaPowerSplit::Off)
                 {
                     PowerSplitUnit &split = power_split_units_[nonpacket_.src];
                     split.fan_rpm = (float)nonpacket_.command23.fan_rpm;
@@ -1785,13 +1810,15 @@ namespace esphome
                 // the whole capacity, 5 as 11/16 and 4 as 9/16 of it in the total of CmdF3.
                 target->set_custom_sensor(nonpacket_.src, 0x4009, (float)nonpacket_.commandRaw.data[9 - 4]);
                 target->set_custom_sensor(nonpacket_.src, 0x400B, (float)(nonpacket_.commandRaw.data[11 - 4] & 0x07));
+                if (non_nasa_power_split != NonNasaPowerSplit::Off)
                 {
                     const uint8_t level = nonpacket_.commandRaw.data[11 - 4] & 0x07;
                     const float part = level == 0 ? 0.0f : level == 4 ? 9.0f / 16.0f : level == 5 ? 11.0f / 16.0f : 1.0f;
                     PowerSplitUnit &split = power_split_units_[nonpacket_.src];
                     split.capacity = (float)nonpacket_.commandRaw.data[9 - 4] * part;
                     split.capacity_at = millis();
-                    split.capacity_seen = true;
+                    // The other levels have not been decoded; use the even-share fallback.
+                    split.capacity_seen = level == 0 || level == 3 || level == 4 || level == 5 || level == 7;
                 }
             }
             else if (nonpacket_.cmd == NonNasaCommand::Cmd1C)
@@ -1843,12 +1870,15 @@ namespace esphome
                 target->set_custom_sensor(nonpacket_.src, 0xF106, (float)nonpacket_.commandF1.outdoor_unit_EEV_B);
                 target->set_custom_sensor(nonpacket_.src, 0xF108, (float)nonpacket_.commandF1.outdoor_unit_EEV_C);
                 target->set_custom_sensor(nonpacket_.src, 0xF10A, (float)nonpacket_.commandF1.outdoor_unit_EEV_D);
-                power_split_valves_[0] = (float)nonpacket_.commandF1.outdoor_unit_EEV_A;
-                power_split_valves_[1] = (float)nonpacket_.commandF1.outdoor_unit_EEV_B;
-                power_split_valves_[2] = (float)nonpacket_.commandF1.outdoor_unit_EEV_C;
-                power_split_valves_[3] = (float)nonpacket_.commandF1.outdoor_unit_EEV_D;
-                power_split_valves_at_ = millis();
-                power_split_valves_seen_ = true;
+                if (non_nasa_power_split != NonNasaPowerSplit::Off)
+                {
+                    PowerSplitValves &valves = power_split_valves_[nonpacket_.src];
+                    valves.steps[0] = (float)nonpacket_.commandF1.outdoor_unit_EEV_A;
+                    valves.steps[1] = (float)nonpacket_.commandF1.outdoor_unit_EEV_B;
+                    valves.steps[2] = (float)nonpacket_.commandF1.outdoor_unit_EEV_C;
+                    valves.steps[3] = (float)nonpacket_.commandF1.outdoor_unit_EEV_D;
+                    valves.at = millis();
+                }
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdF4)
             {

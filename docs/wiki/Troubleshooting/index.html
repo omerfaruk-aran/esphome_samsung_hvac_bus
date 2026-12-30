@@ -687,6 +687,45 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#live-nasa-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Live NASA Diagnostics
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Live NASA Diagnostics">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#compare-zones-during-a-cooling-cycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare zones during a cooling cycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nasa-service-telemetry-in-home-assistant" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NASA Service Telemetry in Home Assistant
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1194,6 +1233,63 @@ has no effect without a flow-control pin. It does not change the delay after sen
         delimiter: "\n"
       sequence:
         - lambda: UARTDebug::log_hex(direction, bytes, ' ');</code></p>
+<h3 id="live-nasa-diagnostics">Live NASA Diagnostics<a class="headerlink" href="#live-nasa-diagnostics" title="Permanent link">&para;</a></h3>
+<p>To opt in, merge this snippet into your existing YAML, keeping your <code>devices</code> and other settings.
+Rebuild, then open the ESPHome logs through the native API and look for <code>NASA_DIAG</code> under <code>samsung_ac.diagnostics</code>.
+The flag defaults to <code>false</code> and does not apply to Non-NASA frames.</p>
+<pre><code class="language-yaml">logger:
+  level: DEBUG
+
+samsung_ac:
+  debug_log_diagnostics: true
+</code></pre>
+<p>This passive log reports accepted NASA frames as they arrive, including repeats. Up to 12 scalar fields per frame are logged; larger frames end with a fields_omitted count. Single structures are logged in bounded chunks. Enable this only for short captures because verbose logging can delay the component.
+It sends no queries, creates no entities, and does not publish via component-specific MQTT debugging.
+ESPHome can still forward these records if MQTT log forwarding is configured.
+Legacy log options are independent: <code>debug_log_messages</code>, <code>debug_log_undefined_messages</code>, and <code>debug_log_messages_raw</code> can stay off.
+<code>debug_log_messages_on_change</code> does not filter <code>NASA_DIAG</code>.</p>
+<p>Use <code>dt</code> to distinguish notifications and responses from read, request, and write commands.
+Empty ACK and NACK frames appear as <code>fields=0</code>.
+A decoded field is a bus value, not proof of a physical measurement or command success.
+Do not interpret unknown fields, raw-only values, or unverified markers as measurements.
+Field availability and meaning can vary by model. Do not infer refrigerant charge, delivered capacity, or installation health from these logs.</p>
+<h4 id="compare-zones-during-a-cooling-cycle">Compare zones during a cooling cycle<a class="headerlink" href="#compare-zones-during-a-cooling-cycle" title="Permanent link">&para;</a></h4>
+<p>With one indoor unit calling for cooling, compare records for each source address over several minutes:</p>
+<ul>
+<li>Compare the indoor setpoint (<code>0x4201</code>), room temperature (<code>0x4203</code>), and thermostat demand (<code>0x4028</code>).
+  Demand is not the indoor unit's power state. The reported mode (<code>0x4002</code>) is distinct from the selected mode (<code>0x4001</code>).
+  S-NET Pro 2 labels zero <code>Unknown</code> for reported mode and <code>Auto</code> for selected mode.</li>
+<li>Compare the two evaporator pipe temperatures (<code>0x4205</code>, <code>0x4206</code>). These are not air temperatures.
+  S-NET Pro 2 hides outlet readings below <code>-41 °C</code>; the log still shows the decoded value and the raw bytes.
+  A <a href="https://community.openenergymonitor.org/t/samsung-ashp-nasa-messages-updated-table/29510">capture from one EHS system</a> shows <code>-50 °C</code> for a disconnected outlet sensor. Do not treat this as a universal rule.</li>
+<li>On the outdoor address, compare the operating state (<code>0x8001</code>), heating/cooling mode (<code>0x8003</code>), compressor frequency (<code>0x8238</code>), and reported power (<code>0x8413</code>).
+  Compare readings over time rather than treating records from different addresses as simultaneous.</li>
+</ul>
+<p><code>0x8413</code> is reported electrical power in W. <code>0x8414</code> is reported accumulated energy in Wh, displayed in kWh.
+The fields do not establish which loads are included, the power averaging interval, or the energy counter reset policy.
+<code>0x4027</code> matches the filter warning on documented models. <code>0x4060</code> preset names depend on the model and controller.</p>
+<p>For the source of the decoded values, see the <a href="../nasa/samsung_nasa_protocol/">NASA protocol notes</a> and the <a href="https://github.com/pantherale0/pysamsungnasa/blob/931280c03c37c15144d6952035462eb77d7be302/info/snet/NASA.ptc">S-NET Pro 2 message dictionary</a>.</p>
+<h3 id="nasa-service-telemetry-in-home-assistant">NASA Service Telemetry in Home Assistant<a class="headerlink" href="#nasa-service-telemetry-in-home-assistant" title="Permanent link">&para;</a></h3>
+<p>Set <code>samsung_ac.telemetry: true</code> in your existing YAML to add these read-only diagnostic entities for configured NASA indoor and outdoor addresses.
+This works with <code>debug_log_diagnostics</code> off and sends no queries.
+Entities have no value until their unit reports a valid reading. A model may not report every field.
+New numeric entities publish at most once every 10 seconds. Explicitly configured sensors take precedence. This does not change legacy sensor message bindings.</p>
+<ul>
+<li>Indoor expansion valve position (<code>0x4217</code>, <code>0x4218</code>) uses the original counts, not a percentage of valve opening.</li>
+<li>Outdoor expansion valve position (<code>0x8229</code>–<code>0x822D</code>) uses original counts per channel. A channel number does not identify a room or indoor address.</li>
+<li>Indoor room sensor selection (<code>0x4076</code>) reports the configured source: indoor unit or wired controller. This does not change which temperature the integration uses.</li>
+<li>Hot-gas valve 1 drive (<code>0x8017</code>) reports an on/off signal, not physical valve position. Values other than <code>0</code> and <code>1</code> remain unmapped.</li>
+<li>Outdoor liquid line temperature (<code>0x821C</code>) uses tenths of a degree Celsius on the bus.</li>
+<li>Outdoor high and low pressures (<code>0x8206</code>, <code>0x8208</code>) use tenths of <code>kgf/cm²</code> on the bus, with no offset. They are not absolute-pressure or refrigerant-charge estimates.</li>
+<li>Outdoor test completion (<code>0x8046</code>) says whether the test completed, not whether it passed.</li>
+<li>Outdoor overload detection (<code>0x82F5</code>) shows the high-byte count and low-byte status as text. The status values have no assigned meanings.</li>
+<li>Indoor error history (<code>0x461E</code>) shows the last five-slot snapshot received in a valid indoor response or notification.
+  The slots appear as three-digit hexadecimal codes in payload order, as displayed by Samsung S-NET Pro 2.
+  The history does not identify empty slots, when errors occurred, or whether any error is active.</li>
+</ul>
+<p><code>NASA_DIAG</code> still preserves the raw values, including unrecognized states and the full error-history payload.
+Automatic EEV and liquid-line entities use the display ranges from Samsung S-NET Pro 2: 0–3000 indoor counts, 0–10000 outdoor counts, and −41 to 150 °C.
+These ranges are display rules, not fault thresholds.</p>
 <h2 id="identifying-indoor-device-addresses">Identifying Indoor Device Addresses<a class="headerlink" href="#identifying-indoor-device-addresses" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Monitor for Discovered Devices</strong><br />

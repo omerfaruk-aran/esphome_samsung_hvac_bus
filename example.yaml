@@ -73,7 +73,7 @@ samsung_ac:
   # the indoor unit's state instead of power and no CmdA5: auto leaves that Cmd8D out and uses
   # CmdF3. If your power readings make no sense, name the source here.
   #non_nasa_power_source: auto
-  # (Non-NASA only) Divide the outdoor power over the indoor units of a multi split: none (default),
+  # (Non-NASA only, experimental) Divide the outdoor power over the indoor units: none (default),
   # capacity, valve or heat. An ESTIMATE of each unit's share, published in W as custom sensor
   # 0xFFF0 of every indoor unit (see the indoor device below and the wiki, "Power per indoor unit").
   #non_nasa_power_split: capacity
@@ -103,6 +103,12 @@ samsung_ac:
   
   # When enabled (set to true), this option logs messages associated with defined codes on the device. This helps in monitoring the behavior of the device by recording the activity related to known, expected codes.
   debug_log_messages: false
+
+  # Optional passive NASA_DIAG records (requires DEBUG logging; use for short captures).
+  #debug_log_diagnostics: true
+
+  # Optional read-only generated NASA telemetry for configured indoor/outdoor units.
+  #telemetry: true
 
   # For half duplex RS485 board with DI, DE, RE, and RO pins, you have to control read/write with control pin
   # see https://microcontrollerslab.com/rs485-serial-communication-esp32-esp8266-tutorial/ for wiring
@@ -280,7 +286,7 @@ samsung_ac:
           entity_category: diagnostic
 
         # Non-NASA multi split with non_nasa_power_split: this unit's share of the outdoor power.
-        # An integration sensor on top of it gives the energy:
+        # An integration sensor on top of it gives estimated energy, not a separate measurement:
         #   sensor:
         #     - platform: integration
         #       name: "Kitchen estimated energy"
