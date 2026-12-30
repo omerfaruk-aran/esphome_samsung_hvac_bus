@@ -3346,14 +3346,14 @@ It is primarily based on community research and reverse-engineering work capture
 <td style="text-align: left;">VAR*IN_TEMP_ROOM_F</td>
 <td style="text-align: left;">NASA_CURRENT_TEMP</td>
 <td style="text-align: left;">Room Temperature</td>
-<td style="text-align: left;"></td>
+<td style="text-align: left;">Model-specific F1/F2 external-reference experiment: on the AJ052TXJ3KG/EU heating installation, three release Responses echoed the previous temperature rather than the release marker; later notifications returned to the observed internal reading. See <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8234399993">raw captures in draft PR #406</a>. No generic release or safe fallback is established; the experimental sender is not a released feature.</td>
 </tr>
 <tr>
 <td style="text-align: left;">0x4204</td>
 <td style="text-align: left;">VAR_IN*??</td>
 <td style="text-align: left;">NASA*MODIFIED_CURRENT_TEMP</td>
 <td style="text-align: left;">Temperature</td>
-<td style="text-align: left;"></td>
+<td style="text-align: left;">Reported room/control temperature; not proof of the physical sensor selected. <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222905249">Two units in another installation</a> often reported about 3 K below 0x4203; compensation and model-specific behavior remain under investigation.</td>
 </tr>
 <tr>
 <td style="text-align: left;">0x4205</td>
