@@ -897,6 +897,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-is-the-difference-between-normal-auto-and-ai-auto-nasa" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is the difference between normal Auto and AI Auto (NASA)?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-can-i-do-if-none-of-these-solutions-work" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1164,6 +1175,15 @@
 <li>Adjust the baud rate from 9600 to 2400 if you’re using older hardware that may require a lower baud rate.</li>
 <li>For boards like NodeMCU, disable serial logging as it can interfere with the RS485 communication. Add <code>baud_rate: 0</code> to the logger section in your YAML file.</li>
 </ul>
+<h3 id="what-is-the-difference-between-normal-auto-and-ai-auto-nasa">What is the difference between normal Auto and AI Auto (NASA)?<a class="headerlink" href="#what-is-the-difference-between-normal-auto-and-ai-auto-nasa" title="Permanent link">&para;</a></h3>
+<p>The normal Samsung Auto operating mode is sent as <code>0x4001 = 0</code>. Use <code>map_auto_to_heat_cool: true</code> on an indoor device if you prefer Home Assistant to expose it as Heat/Cool instead of Auto. Both representations select normal Auto, not Samsung's AI Auto.</p>
+<p>On an ARTIK051_PRAC_20K indoor unit, <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/316">issue #316</a> reports <code>0x410A = 254</code> when AI Auto is enabled from the IR remote or SmartThings and <code>0</code> otherwise. You can monitor it with the existing custom binary sensor under your indoor device:</p>
+<pre><code class="language-yaml">custom_sensor:
+  - name: &quot;AI Auto Mode&quot;
+    message: 0x410A
+    type: binary
+</code></pre>
+<p>This is read-only and model-dependent; the binary sensor treats any nonzero value as on. If the unit does not send this message, its state is unknown. No F1/F2 command that enables AI Auto has been confirmed. Do not assume an acknowledged request has applied a mode.</p>
 <h3 id="what-can-i-do-if-none-of-these-solutions-work">What can I do if none of these solutions work?<a class="headerlink" href="#what-can-i-do-if-none-of-these-solutions-work" title="Permanent link">&para;</a></h3>
 <p>Enable debugging in your YAML file to view all data received via RS485. This helps in identifying the root cause of the problem. </p>
 <pre><code class="language-yaml">debug:

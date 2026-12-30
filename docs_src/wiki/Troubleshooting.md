@@ -84,7 +84,7 @@ With one indoor unit calling for cooling, compare records for each source addres
 - On the outdoor address, compare the operating state (`0x8001`), heating/cooling mode (`0x8003`), compressor frequency (`0x8238`), and reported power (`0x8413`).
   Compare readings over time rather than treating records from different addresses as simultaneous.
 
-`0x8413` is reported electrical power in W. `0x8414` is reported accumulated energy in Wh, displayed in kWh.
+`0x8413` is reported electrical power in W. `0x8414` is reported accumulated energy in Wh, displayed in kWh. The observed update cadence does not establish an averaging window or which electrical loads are included.
 The fields do not establish which loads are included, the power averaging interval, or the energy counter reset policy.
 `0x4027` matches the filter warning on documented models. `0x4060` preset names depend on the model and controller.
 
@@ -107,7 +107,7 @@ New numeric entities publish at most once every 10 seconds. Explicitly configure
 - Outdoor overload detection (`0x82F5`) shows the high-byte count and low-byte status as text. The status values have no assigned meanings.
 - Indoor error history (`0x461E`) shows the last five-slot snapshot received in a valid indoor response or notification.
   The slots appear as three-digit hexadecimal codes in payload order, as displayed by Samsung S-NET Pro 2.
-  The history does not identify empty slots, when errors occurred, or whether any error is active.
+  The history does not identify empty slots, when errors occurred, or whether any error is active. Use `telemetry: true` for the text entity; `0x461E` is a structure and should not be configured as a numeric or binary custom sensor.
 
 `NASA_DIAG` still preserves the raw values, including unrecognized states and the full error-history payload.
 Automatic EEV and liquid-line entities use the display ranges from Samsung S-NET Pro 2: 0–3000 indoor counts, 0–10000 outdoor counts, and −41 to 150 °C.

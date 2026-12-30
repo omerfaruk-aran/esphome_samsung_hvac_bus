@@ -1265,7 +1265,7 @@ Field availability and meaning can vary by model. Do not infer refrigerant charg
 <li>On the outdoor address, compare the operating state (<code>0x8001</code>), heating/cooling mode (<code>0x8003</code>), compressor frequency (<code>0x8238</code>), and reported power (<code>0x8413</code>).
   Compare readings over time rather than treating records from different addresses as simultaneous.</li>
 </ul>
-<p><code>0x8413</code> is reported electrical power in W. <code>0x8414</code> is reported accumulated energy in Wh, displayed in kWh.
+<p><code>0x8413</code> is reported electrical power in W. <code>0x8414</code> is reported accumulated energy in Wh, displayed in kWh. The observed update cadence does not establish an averaging window or which electrical loads are included.
 The fields do not establish which loads are included, the power averaging interval, or the energy counter reset policy.
 <code>0x4027</code> matches the filter warning on documented models. <code>0x4060</code> preset names depend on the model and controller.</p>
 <p>For the source of the decoded values, see the <a href="../nasa/samsung_nasa_protocol/">NASA protocol notes</a> and the <a href="https://github.com/pantherale0/pysamsungnasa/blob/931280c03c37c15144d6952035462eb77d7be302/info/snet/NASA.ptc">S-NET Pro 2 message dictionary</a>.</p>
@@ -1285,7 +1285,7 @@ New numeric entities publish at most once every 10 seconds. Explicitly configure
 <li>Outdoor overload detection (<code>0x82F5</code>) shows the high-byte count and low-byte status as text. The status values have no assigned meanings.</li>
 <li>Indoor error history (<code>0x461E</code>) shows the last five-slot snapshot received in a valid indoor response or notification.
   The slots appear as three-digit hexadecimal codes in payload order, as displayed by Samsung S-NET Pro 2.
-  The history does not identify empty slots, when errors occurred, or whether any error is active.</li>
+  The history does not identify empty slots, when errors occurred, or whether any error is active. Use <code>telemetry: true</code> for the text entity; <code>0x461E</code> is a structure and should not be configured as a numeric or binary custom sensor.</li>
 </ul>
 <p><code>NASA_DIAG</code> still preserves the raw values, including unrecognized states and the full error-history payload.
 Automatic EEV and liquid-line entities use the display ranges from Samsung S-NET Pro 2: 0–3000 indoor counts, 0–10000 outdoor counts, and −41 to 150 °C.
