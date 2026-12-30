@@ -3,6 +3,7 @@
 #include "esphome/core/hal.h"
 #include "util.h"
 #include "log.h"
+#include "nasa_diagnostics.h"
 #include "protocol_nasa.h"
 #include "debug_mqtt.h"
 #include <unordered_map>
@@ -419,13 +420,29 @@ namespace esphome
             cursor++;
 
             messages.clear();
+            const unsigned int payload_end = size - 1; // First CRC byte.
+            constexpr unsigned int scalar_sizes[] = {3, 4, 6};
             for (int i = 1; i <= capacity; ++i)
             {
+                // Validate length before accessing the message number or payload.
+                if (cursor > payload_end || payload_end - cursor < 2)
+                    return {DecodeResultType::Discard, total_len};
+                const auto type = static_cast<MessageSetType>((pkt[cursor] & 0x06) >> 1);
+                if (type == Structure)
+                {
+                    if (capacity != 1 || payload_end - cursor - 2 > sizeof(Buffer::data))
+                        return {DecodeResultType::Discard, total_len};
+                }
+                else if (payload_end - cursor < scalar_sizes[type])
+                    return {DecodeResultType::Discard, total_len};
+
                 MessageSet set = MessageSet::decode(pkt, cursor, capacity);
                 messages.push_back(set);
                 cursor += set.size;
             }
 
+            if (cursor != payload_end)
+                return {DecodeResultType::Discard, total_len};
             return {DecodeResultType::Processed, total_len};
         }
 
@@ -763,12 +780,12 @@ namespace esphome
             }
             if (type != DataType::Response || state.phase != DisplayPhase::Reading)
                 return false;
-            if (target->get_miliseconds() - state.sent_at >= 2000)
-                return true;
             for (const auto &message : packet.messages)
             {
                 if (message.messageNumber != MessageNumber::ENUM_in_display_light)
                     continue;
+                if (target->get_miliseconds() - state.sent_at >= 2000)
+                    return true;
                 state.phase = DisplayPhase::Idle;
                 const auto queued = outgoing_queue_.find(source);
                 const bool superseded = state.refresh_pending ||
@@ -1243,6 +1260,9 @@ namespace esphome
             const auto me = Address::get_my_address().to_string();
 
             target->register_address(source);
+
+            if (debug_log_diagnostics)
+                log_nasa_diagnostics(packet_);
 
             if (debug_log_undefined_messages)
             {

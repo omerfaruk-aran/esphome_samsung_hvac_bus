@@ -525,6 +525,7 @@ CONF_DEBUG_MQTT_PASSWORD = "debug_mqtt_password"
 
 CONF_DEBUG_LOG_MESSAGES = "debug_log_messages"
 CONF_DEBUG_LOG_MESSAGES_RAW = "debug_log_messages_raw"
+CONF_DEBUG_LOG_DIAGNOSTICS = "debug_log_diagnostics"
 
 CONF_NON_NASA_KEEPALIVE = "non_nasa_keepalive"
 CONF_NON_NASA_POWER_SOURCE = "non_nasa_power_source"
@@ -578,6 +579,7 @@ CONFIG_SCHEMA = cv.All((
             cv.Optional(CONF_DEBUG_MQTT_PASSWORD, default=""): cv.string,
             cv.Optional(CONF_DEBUG_LOG_MESSAGES, default=False): cv.boolean,
             cv.Optional(CONF_DEBUG_LOG_MESSAGES_RAW, default=False): cv.boolean,
+            cv.Optional(CONF_DEBUG_LOG_DIAGNOSTICS, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_KEEPALIVE, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_POWER_SOURCE, default="auto"): cv.enum(
                 NON_NASA_POWER_SOURCES, lower=True
@@ -951,6 +953,7 @@ async def to_code(config):
         CONF_LOCAL_DEVICE_ADDRESS: var.set_device_address,
         CONF_DEBUG_LOG_MESSAGES: var.set_debug_log_messages,
         CONF_DEBUG_LOG_MESSAGES_RAW: var.set_debug_log_messages_raw,
+        CONF_DEBUG_LOG_DIAGNOSTICS: var.set_debug_log_diagnostics,
         CONF_NON_NASA_KEEPALIVE: var.set_non_nasa_keepalive,
         CONF_NON_NASA_POWER_SOURCE: var.set_non_nasa_power_source,
         CONF_NON_NASA_MAINS_VOLTAGE: var.set_non_nasa_mains_voltage,
