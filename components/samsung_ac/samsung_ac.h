@@ -83,6 +83,8 @@ namespace esphome
         this->flow_control_tx_delay_ms_ = value;
       }
 
+      void set_device_address(const std::string &address);
+
       void set_debug_mqtt(std::string host, int port, std::string username, std::string password)
       {
         debug_mqtt_host = host;
