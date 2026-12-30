@@ -78,6 +78,7 @@ samsung_ac:
   # 0xFFF0 of every indoor unit (see the indoor device below and the wiki, "Power per indoor unit").
   #non_nasa_power_split: capacity
   # (Non-NASA only) Mains voltage in V for the CmdF3 power estimate. Default 230.
+  # "auto" estimates it from the DC link voltage of the inverter (checked on two 230 V units only).
   #non_nasa_mains_voltage: 230
   # (Non-NASA only) Some single splits count their own energy in steps of 0.1 kWh (CmdC5, the figure
   # of the remote's Usage option). With this set to true the energy sensor of such a unit follows

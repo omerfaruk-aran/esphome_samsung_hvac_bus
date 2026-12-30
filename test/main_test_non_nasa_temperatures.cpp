@@ -145,6 +145,43 @@ static void test_cmdf3_voltage_byte_is_no_voltage()
     esphome::test_millis_value = before + 600000;
 }
 
+// Readings whose meaning comes from the field definitions of the service software.
+static void test_service_software_readings()
+{
+    DebugTarget target;
+
+    // Indoor unit 00 of a single split while heating (logged): the unit asks for the compressor
+    // (byte 9 bits 0x0c), no defrost, no fault
+    feed(target, "3200c8204f4a58f8810c00599934");
+    assert(custom(target, "00/8200") == 0.0f); // 0x2008 defrost
+    assert(custom(target, "00/8201") == 1.0f); // 0x2009 asks for the compressor
+    assert(custom(target, "00/8202") == 0.0f); // 0x200A fault mask
+    assert(target.last_set_mode_mode == Mode::Heat);
+
+    // The same frame with the defrost bit (byte 8 bit 0x10) and the pipe sensor fault (byte 10
+    // bit 0x02), built: the mode stays heating
+    feed(target, "3200c8204f4a58f8910c02598b34");
+    assert(custom(target, "00/8200") == 1.0f);
+    assert(custom(target, "00/8202") == 2.0f);
+    assert(target.last_set_mode_mode == Mode::Heat);
+
+    // A unit that is satisfied (logged, multi split): filter sign only
+    feed(target, CMD20_UNIT_00);
+    assert(custom(target, "00/8201") == 0.0f);
+
+    // Outdoor unit of that single split (logged): fan at 780 rpm, four-way valve switched (heating)
+    feed(target, "32c800f0003c3c3c4e4000000a34");
+    assert(custom(target, "c8/61448") == 780.0f); // 0xF008
+    assert(custom(target, "c8/61449") == 1.0f);   // 0xF009
+
+    // Outdoor unit of the multi split (logged): operating state 4, normal operation; then the
+    // same frame with state 5, defrost (built)
+    feed(target, "32c801f326120480439f4a001c34");
+    assert(custom(target, "c8/62214") == 4.0f); // 0xF306
+    feed(target, "32c801f326120580439f4a001d34");
+    assert(custom(target, "c8/62214") == 5.0f);
+}
+
 int main(int argc, char *argv[])
 {
     DebugTarget target;
@@ -252,6 +289,7 @@ int main(int argc, char *argv[])
     test_more_readings();
     test_voltage_from_cmdf4();
     test_cmdf3_voltage_byte_is_no_voltage();
+    test_service_software_readings();
 
     cout << "all Non-NASA temperature tests passed" << endl;
 }

@@ -37,6 +37,7 @@ static void reset(uint32_t now)
 {
     non_nasa_power_source = NonNasaPowerSource::Auto;
     non_nasa_mains_voltage = 230.0f;
+    non_nasa_mains_voltage_auto = false;
     non_nasa_power_split = NonNasaPowerSplit::Off;
     esphome::test_millis_value = now;
 }
@@ -552,6 +553,49 @@ static void test_energy_counter_not_used()
     assert(near_wh(target.last_set_outdoor_cumulative_energy_value, 10 * per_minute));
 }
 
+// non_nasa_mains_voltage: auto takes the mains voltage from the DC link voltage
+static void test_mains_voltage_from_dc_link()
+{
+    cout << "test_mains_voltage_from_dc_link" << endl;
+    DebugTarget target;
+    reset(1000);
+    non_nasa_mains_voltage_auto = true;
+
+    // Multi split d6: 6.7 A, DC link 318 V in CmdF3. Running, so the mains is 318 / 1.30 = 244.6 V
+    test_process_data(f3(0xd6), target);
+    assert(near(target.last_custom_sensor_values["d6/62448"], 318.0f / 1.30f)); // 0xF3F0
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 6.7f * 318.0f / 1.30f));
+
+    // Single split d7: no voltage in CmdF3 (logged frame, 2.2 A), so the configured 230 V counts ...
+    const string f3_single = frame(0xd7, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0x00, 0x00, 0x00});
+    test_process_data(f3_single, target);
+    assert(target.last_custom_sensor_values.count("d7/62448") == 0);
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.2f * 230.0f * 0.72f));
+    // ... until CmdF4 brings the DC link: 0xa2 = 324 V, 249.2 V mains while running
+    test_process_data(frame(0xd7, 0x00, 0xf4, {0x3d, 0x00, 0xa2, 0, 0, 0, 0, 0}), target);
+    test_process_data(f3_single, target);
+    assert(near(target.last_custom_sensor_values["d7/62448"], 324.0f / 1.30f));
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.2f * 324.0f / 1.30f * 0.72f));
+
+    // A reading far from the last one moves the estimate slowly: after 30 s a tenth of the way
+    esphome::test_millis_value += 30000;
+    test_process_data(frame(0xd7, 0x00, 0xf4, {0x3d, 0x00, 0xac, 0, 0, 0, 0, 0}), target); // 344 V
+    test_process_data(f3_single, target);
+    const float expected = 324.0f / 1.30f + (344.0f - 324.0f) / 1.30f * 0.1f;
+    assert(near(target.last_custom_sensor_values["d7/62448"], expected));
+
+    // An inverter that is switched off in standby reads a few volts (12 V logged on an
+    // RC071DHXEA): no mains voltage, the estimate stays
+    test_process_data(frame(0xd7, 0x00, 0xf4, {0x37, 0x00, 0x06, 0, 0, 0, 0, 0}), target);
+    test_process_data(f3_single, target);
+    assert(near(target.last_custom_sensor_values["d7/62448"], expected));
+
+    // Without the option the configured voltage counts, whatever the DC link says
+    non_nasa_mains_voltage_auto = false;
+    test_process_data(f3_single, target);
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.2f * 230.0f * 0.72f));
+}
+
 int main()
 {
     test_power_split();
@@ -565,5 +609,6 @@ int main()
     test_energy_counter();
     test_energy_counter_rollover();
     test_energy_counter_not_used();
+    test_mains_voltage_from_dc_link();
     cout << "all Non-NASA power tests passed" << endl;
 }

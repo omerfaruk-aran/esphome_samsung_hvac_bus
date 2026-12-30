@@ -731,8 +731,10 @@ CONFIG_SCHEMA = cv.All((
             cv.Optional(CONF_NON_NASA_POWER_SPLIT, default="none"): cv.enum(
                 NON_NASA_POWER_SPLITS, lower=True
             ),
-            cv.Optional(CONF_NON_NASA_MAINS_VOLTAGE, default=230.0): cv.float_range(
-                min=80.0, max=280.0
+            # A voltage in V, or "auto" to estimate it from the DC link voltage of the inverter
+            cv.Optional(CONF_NON_NASA_MAINS_VOLTAGE, default=230.0): cv.Any(
+                cv.one_of("auto", lower=True),
+                cv.float_range(min=80.0, max=280.0),
             ),
             cv.Optional(CONF_NON_NASA_ENERGY_COUNTER, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_TX_DELAY_MS, default=0): cv.int_range(
@@ -1123,6 +1125,9 @@ async def to_code(config):
     # Iterate over the actions
     for key, method in config_actions.items():
         if key in config:
+            if key == CONF_NON_NASA_MAINS_VOLTAGE and config[key] == "auto":
+                cg.add(var.set_non_nasa_mains_voltage_auto(True))
+                continue
             cg.add(method(config[key]))
 
     await cg.register_component(var, config)

@@ -71,6 +71,9 @@ namespace esphome
 
             bool power = false;
             bool filter_warning = false; // the unit asks for its filter to be cleaned
+            bool defrost = false;        // the unit reports a defrost (byte 8 bit 0x10)
+            bool thermo_on = false;      // the unit asks the compressor to run for it (byte 9 bits 0x0c)
+            uint8_t error_mask = 0;      // faults of the indoor unit, one bit each (byte 10)
 
             std::string to_string();
         };
@@ -135,6 +138,8 @@ namespace esphome
             uint8_t inverter_target_frequency_hz = 0;
             uint8_t inverter_current_frequency_hz = 0;
             bool outdoor_unit_bldc_fan = false;
+            uint16_t outdoor_unit_fan_rpm = 0;        // byte 8 times 10
+            bool outdoor_unit_four_way_valve = false; // byte 9 bit 0x40
             uint16_t outdoor_unit_error_code = 0;
 
             std::string to_string();
@@ -180,6 +185,7 @@ namespace esphome
         {
             uint8_t inverter_max_frequency_hz = 0;
             float inverter_total_capacity_requirement_kw = 0;
+            uint8_t operating_state = 0; // byte 6, low 5 bits: see NonNASA-Protocol-Notes.md
             float inverter_current_a = 0;
             float inverter_voltage_v = 0;
             float inverter_power_w = 0;
@@ -301,13 +307,18 @@ namespace esphome
         DecodeResult try_decode_non_nasa_packet(std::vector<uint8_t> &data);
         void process_non_nasa_packet(MessageTarget *target);
 
-        // What an indoor unit says about itself in Cmd28. It is written to the log when it is first
-        // seen and when it changes; nothing is published.
+        // What a unit says about itself: an indoor unit in Cmd28 and Cmd21, an outdoor unit in CmdF8.
+        // It is written to the log when it is first seen and when it changes; nothing is published.
         struct NonNasaIdentification
         {
             std::string option_codes[3];  // [0] is the product option code; empty: not seen or never written
             float rated_cooling_kw = NAN; // rated capacity in cooling
             float rated_heating_kw = NAN; // rated capacity in heating
+            // Software of the unit as the service software reads it: database code and date, such as
+            // "2080A of 2019-03-14". Indoor units: Cmd21 sub-page 0. Outdoor units: CmdF8 page 1 (main
+            // processor) and page 2 (inverter processor). Empty: not seen, or not a date.
+            std::string software;
+            std::string inverter_software;
         };
 
         // An option code as Samsung prints it (011C05-17EA29-271920-3715D4) from the two halves of five

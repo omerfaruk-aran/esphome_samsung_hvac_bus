@@ -34,6 +34,9 @@ namespace esphome
         extern NonNasaPowerSplit non_nasa_power_split;
         // Mains voltage for the power estimate from the CmdF3 current
         extern float non_nasa_mains_voltage;
+        // Estimate the mains voltage from the DC link voltage of the inverter instead; the
+        // configured value counts until a DC link voltage has been seen
+        extern bool non_nasa_mains_voltage_auto;
         // Let the energy follow the unit's own counter (CmdC5) where the unit has one
         extern bool non_nasa_energy_counter;
 

@@ -110,8 +110,8 @@ actually sends, and does not guess a protocol version from the model. What has b
 
 Frames of the systems in this table, with the values they give, are kept in `test/non_nasa_units/`
 and replayed by the tests. Frames of other models are welcome: the README in that folder says how
-to add a file. Software versions are not decoded yet; the option codes and the rated capacity that
-the component logs at start-up (see Identification) are the best label for a system so far.
+to add a file. The component logs the option codes, the rated capacity and the software versions of
+the units at start-up (see Identification): together they are the best label for a system so far.
 
 ## Single split
 
@@ -178,7 +178,14 @@ two minutes), and again if they change:
 ```
 Indoor unit 01: product option code 011C05-17EA29-271920-3715D4
 Indoor unit 01: rated capacity 2.5 kW cooling, 3.2 kW heating
+Indoor unit 01: software 934A of 2018-02-01, revision 0
+Outdoor unit c8: main software 2080A of 2019-03-14
 ```
+
+The software lines follow the field definitions of the service software (`21` sub-page 0 of an
+indoor unit, `f8` pages 1 and 2 of an outdoor unit). The year is a single digit on the bus and is
+taken as 201x; a field that does not read as a date is not logged (the inverter page of the two
+systems above).
 
 Nothing is published to Home Assistant. *Inferred* from the logs, apart from the product option
 code, which the service manual confirms.
@@ -456,6 +463,13 @@ the number `(command << 8) | byte`; the pages of `1c` use `0x1C00 | page << 4 | 
 | indoor | `0x1C75`, `0x1C77`, `0x1C79`, `0x1C85`, `0x1C8A` | The five error codes the unit remembers (`1c` pages 7 and 8), as numbers: 554 for E554, 0 for an empty place. |
 | outdoor `c8` | `0xF104`, `0xF106`, `0xF108`, `0xF10A` | Expansion valves A to D in steps (`f1`). |
 | outdoor `c8` | `0xF305` | Capacity that all indoor units together ask for, in the unit of `0x4009` (`f3` byte 5). |
+| indoor | `0x2008` | 1 while the unit reports a defrost (`20` byte 8 bit `10`). *defined* by the service software; no defrost has been logged yet. The bit is no longer read as part of the mode. |
+| indoor | `0x2009` | 1 while the unit asks the compressor to run for it (`20` byte 9 bits `0c`): the room is below the target in heating, above it in cooling. *seen* |
+| indoor | `0x200A` | Faults of the indoor unit as a bit mask (`20` byte 10): 1 room sensor, 2 pipe sensor, 4 fan, 8 communication, 16 float switch, 32 expansion valve open, 128 pipe out sensor. *defined*; 0 on every unit logged. |
+| outdoor `c8` | `0xF008` | Speed of the outdoor fan in rpm (`f0` byte 8, tens of rpm). *seen* (780 rpm while heating). Until now this number held a flag made from the low two bits of the byte. |
+| outdoor `c8` | `0xF009` | 1 while the four-way valve is switched (`f0` byte 9 bit `40`): heating, 0 in cooling and in a defrost. *seen* in heating and cooling. |
+| outdoor `c8` | `0xF306` | Operating state of the outdoor unit (`f3` byte 6, low 5 bits): 0 start prohibited, 1 off, 2 safety start, 3 stasis, 4 normal operation, 5 defrost, 6 non-stop defrost, 7 pump down, 11 test operation, 15 pipe check, 16 refrigerant charging, 17 refrigerant recovery. *seen* 1, 2 and 4 on a multi split. The single split families do not define this byte: an AR12 shows 2 while it runs. |
+| outdoor `c8` | `0xF3F0` | Mains voltage estimated from the DC link, with `non_nasa_mains_voltage: auto` only. |
 | board `cc` | `0x160A`, `0x1608`, `0x1606`, `0x1604` | Gas pipe temperature at port A, B, C, D in °C (`16`). |
 | board `cc` | `0x1804`, `0x170A`, `0x1708`, `0x1706` | Liquid pipe temperature at port A, B, C, D in °C (`18`, `17`). A place without a sensor is not published. |
 

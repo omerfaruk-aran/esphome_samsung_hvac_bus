@@ -133,6 +133,11 @@ namespace esphome
         non_nasa_mains_voltage = value;
       }
 
+      void set_non_nasa_mains_voltage_auto(bool value)
+      {
+        non_nasa_mains_voltage_auto = value;
+      }
+
       void set_non_nasa_energy_counter(bool value)
       {
         non_nasa_energy_counter = value;
