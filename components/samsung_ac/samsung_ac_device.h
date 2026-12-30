@@ -999,14 +999,9 @@ namespace esphome
         climate->mode = climate::ClimateMode::CLIMATE_MODE_OFF;
         if (_cur_power.value() == true)
         {
-          auto opt = mode_to_climatemode(_cur_mode.value());
+          auto opt = mode_to_climatemode(_cur_mode.value(), climate->get_map_auto_to_heat_cool());
           if (opt.has_value())
-          {
-            if (climate->get_map_auto_to_heat_cool() && _cur_mode.value() == Mode::Auto)
-              climate->mode = climate::ClimateMode::CLIMATE_MODE_HEAT_COOL;
-            else
-              climate->mode = opt.value();
-          }
+            climate->mode = opt.value();
         }
 
         if (supports_action())

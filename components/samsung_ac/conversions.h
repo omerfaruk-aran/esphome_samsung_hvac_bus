@@ -14,7 +14,7 @@ namespace esphome
     WaterHeaterMode str_to_water_heater_mode(const std::string &value);
     std::string water_heater_mode_to_str(WaterHeaterMode waterheatermode);
 
-    optional<climate::ClimateMode> mode_to_climatemode(Mode mode);
+    optional<climate::ClimateMode> mode_to_climatemode(Mode mode, bool map_auto_to_heat_cool = false);
     Mode climatemode_to_mode(climate::ClimateMode mode);
 
     optional<climate::ClimateFanMode> fanmode_to_climatefanmode(FanMode fanmode);

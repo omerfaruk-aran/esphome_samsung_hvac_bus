@@ -49,6 +49,8 @@ jobs:
         python-version: '3.12'
     - name: Install ESPHome
       run: pip install esphome
+    - name: Climate mode conversion tests
+      run: sh test/test_climate_conversions.sh
     - name: NASA tests
       run: sh test/test_nasa.sh
     - name: NASA frame bounds tests
