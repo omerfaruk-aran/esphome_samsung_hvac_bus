@@ -126,13 +126,16 @@ namespace esphome
             return crc;
         };
 
+        static Address my_address{AddressClass::JIGTester, 0xFF, 0};
+
         Address Address::get_my_address()
         {
-            Address address;
-            address.klass = AddressClass::JIGTester;
-            address.channel = 0xFF;
-            address.address = 0;
-            return address;
+            return my_address;
+        }
+
+        void Address::set_my_address(const Address &address)
+        {
+            my_address = address;
         }
 
         Address Address::parse(const std::string &str)
@@ -543,7 +546,7 @@ namespace esphome
 
                 if (!(request.mode || request.power || request.waterheatermode || request.water_heater_power ||
                       request.automatic_cleaning || request.silence_mode || request.filter_reset || request.target_temp ||
-                      request.water_outlet_target || request.target_water_temp || request.fan_mode || request.alt_mode ||
+                      request.water_outlet_target || request.target_water_temp || request.fan_mode || request.alt_mode || request.sleep_wired_controller ||
                       request.swing_mode || !request.custom_enums.empty()))
                     continue;
 
@@ -630,6 +633,13 @@ namespace esphome
                     MessageSet fanmode(MessageNumber::ENUM_in_fan_mode);
                     fanmode.value = fanmode_to_nasa_fanmode(request.fan_mode.value());
                     packet.messages.push_back(fanmode);
+                }
+
+                if (request.sleep_wired_controller)
+                {
+                    MessageSet sleep(MessageNumber::ENUM_in_wired_controller_sleep);
+                    sleep.value = request.sleep_wired_controller.value() ? 1 : 0;
+                    packet.messages.push_back(sleep);
                 }
 
                 if (request.alt_mode)
@@ -807,7 +817,7 @@ namespace esphome
                 queued.water_heater_power = request.water_heater_power;
 
             for (const auto &entry : request.custom_enums)
-                if (is_custom_switch_message(entry.first))
+                if (is_custom_switch_target(address) && is_custom_switch_message(entry.first))
                     queued.custom_enums[entry.first] = entry.second;
 
             if (request.target_temp)
@@ -824,6 +834,17 @@ namespace esphome
 
             if (request.alt_mode)
                 queued.alt_mode = request.alt_mode;
+
+            // The last selected preset wins, even before the unit reports the previous one
+            if (request.sleep_wired_controller.has_value() && request.sleep_wired_controller.value())
+            {
+                queued.alt_mode.reset();
+                queued.sleep_wired_controller = true;
+            }
+            else if (request.sleep_wired_controller.has_value())
+                queued.sleep_wired_controller = false;
+            else if (request.alt_mode && queued.sleep_wired_controller.has_value() && queued.sleep_wired_controller.value())
+                queued.sleep_wired_controller.reset();
 
             if (request.swing_mode)
                 queued.swing_mode = request.swing_mode;
@@ -1278,7 +1299,7 @@ namespace esphome
             {
                 // Requests and ACKs never confirm a custom switch; accept only
                 // binary Enum notifications from the reporting unit.
-                if (message.type == MessageSetType::Enum &&
+                if (is_custom_switch_target(source) && message.type == MessageSetType::Enum &&
                     is_custom_switch_message(static_cast<uint16_t>(message.messageNumber)) &&
                     (message.value == 0 || message.value == 1))
                     target->set_custom_switch_state(source, static_cast<uint16_t>(message.messageNumber), message.value == 1);

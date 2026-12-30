@@ -1665,7 +1665,7 @@ void test_nasa_custom_switch()
     } target;
     constexpr uint16_t outing = 0x406d;
     assert(is_custom_switch_message(outing));
-    for (uint16_t invalid : {0x0000, 0x4201, 0x4411, 0x461e, 0x4000, 0x4016, 0x4028, 0x4048, 0x4060})
+    for (uint16_t invalid : {0x0000, 0x4201, 0x4411, 0x461e, 0x4000, 0x4016, 0x4028, 0x4048, 0x4060, 0x406e, 0x4098, 0x40d6, 0x8003})
         assert(!is_custom_switch_message(invalid));
 
     NasaProtocol protocol;
@@ -1697,13 +1697,22 @@ void test_nasa_custom_switch()
     protocol.protocol_update(&target);
     raw = hex_to_bytes(target.last_publish_data);
     assert(packet.decode(raw).type == DecodeResultType::Processed);
-    assert(packet.messages.size() == 3);
+    assert(packet.messages.size() == 2);
     std::map<uint16_t, long> values;
     for (const auto &message : packet.messages)
         values[(uint16_t)message.messageNumber] = message.value;
     assert(values.at(outing) == 0); // last command wins, including false
-    assert(values.at(0x406e) == 1);
+    assert(values.count(0x406e) == 0);
     assert(values.at(0x4201) == 230);
+
+    auto sent = target.all_publish_data.size();
+    for (const auto &address : {"10.00.00", "20.ff.01", "20.00.ff", "62.00.00"})
+    {
+        assert(!is_custom_switch_target(address));
+        protocol.publish_request(&target, address, on);
+    }
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == sent);
 
     // Notifications from the unit are the only source of switch state.
     auto receive = [&](DataType type, const std::string &address, int value)
@@ -1718,6 +1727,8 @@ void test_nasa_custom_switch()
     receive(DataType::Ack, "20.00.00", 1);
     receive(DataType::Response, "20.00.00", 1);
     receive(DataType::Notification, "20.00.00", 2);
+    receive(DataType::Notification, "10.00.00", 1);
+    receive(DataType::Notification, "20.00.ff", 1);
     assert(target.states.empty());
     receive(DataType::Notification, "20.00.00", 1);
     receive(DataType::Notification, "20.00.01", 0);

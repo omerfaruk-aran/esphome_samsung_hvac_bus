@@ -591,6 +591,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Display-Light/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Display Light (NASA)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -721,6 +749,34 @@
     
   
     NASA vs NonNASA Protocols
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../NonNASA-Protocol-Notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NonNASA Protocol Notes
   
 
     
@@ -1106,6 +1162,9 @@
 <li>Create a section for each indoor unit in your ESPHome configuration YAML using these addresses.</li>
 <li>Assign meaningful names to each unit based on the rooms they control and customize the configuration properties as needed.</li>
 </ul>
+<p>For NASA systems, the component's own address defaults to <code>80.ff.00</code>. In some setups, it may be helpful to use
+a different address. To do so, set <code>device_address</code> under <code>samsung_ac</code>, for example <code>device_address: "62.00.fe"</code>.
+The address must be three hexadecimal bytes in <code>kk.cc.aa</code> format, with a controller class (<code>50</code>, <code>60</code>, <code>62</code>, <code>65</code>, <code>6a</code>, or <code>80</code>). It must not match a configured device. The default is recommended; the Wi-Fi kit example is for installations where the kit has been physically disconnected and the address confirmed free. Never use an address still in use by another controller. The component cannot reliably detect every address collision on the live bus; check the installation before changing the address. This setting does not affect Non-NASA communication.</p>
 <h2 id="step-6-remove-unneeded-properties">Step 6: Remove Unneeded Properties<a class="headerlink" href="#step-6-remove-unneeded-properties" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Review your configuration to remove any unnecessary properties that are not relevant for your setup. This will help keep your configuration clean and maintainable.</li>

@@ -5,6 +5,7 @@
 #include <vector>
 #include <set>
 #include <algorithm>
+#include <cmath>
 
 namespace esphome
 {
@@ -152,6 +153,19 @@ namespace esphome
         ESP_LOGW(TAG, "Unsupported alt_mode %s", name.c_str());
         return;
       }
+      if (device->is_sleep_wired_controller(mode->value))
+      {
+        // Setting 0x4048 makes the unit switch 0x4060 to Sleep and the wired controller show its icon
+        request.sleep_wired_controller = true;
+        device->set_wired_sleep_unconfirmed(true);
+        return;
+      }
+      // Also when Sleep was just sent and not reported yet: 0x4060 = 0 alone does not clear the wired Sleep
+      if (device->in_sleep_wired_controller())
+      {
+        request.sleep_wired_controller = false;
+        device->set_wired_sleep_unconfirmed(false);
+      }
       request.alt_mode = mode->value;
     }
 
@@ -175,6 +189,36 @@ namespace esphome
           this->set_custom_fan_mode_(custom.c_str());
         }
       }
+    }
+
+    static bool same_float(float a, float b)
+    {
+      return (std::isnan(a) && std::isnan(b)) || a == b;
+    }
+
+    void Samsung_AC_Climate::publish_state_if_changed()
+    {
+      PublishedState now{this->mode,
+                         this->action,
+                         this->current_temperature,
+                         this->target_temperature,
+                         this->fan_mode,
+                         std::string(this->get_custom_fan_mode().c_str()),
+                         this->preset,
+                         std::string(this->get_custom_preset().c_str()),
+                         this->swing_mode};
+      if (published_.has_value())
+      {
+        const auto &last = published_.value();
+        if (last.mode == now.mode && last.action == now.action &&
+            same_float(last.current_temperature, now.current_temperature) &&
+            same_float(last.target_temperature, now.target_temperature) && last.fan_mode == now.fan_mode &&
+            last.custom_fan_mode == now.custom_fan_mode && last.preset == now.preset &&
+            last.custom_preset == now.custom_preset && last.swing_mode == now.swing_mode)
+          return;
+      }
+      published_ = now;
+      this->publish_state();
     }
 
     void Samsung_AC_Climate::apply_altmode_from_device(const AltModeDesc &mode)

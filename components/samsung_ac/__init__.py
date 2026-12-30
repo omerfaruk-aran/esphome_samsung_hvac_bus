@@ -76,6 +76,7 @@ CLIMATE_SCHEMA = climate.climate_schema(Samsung_AC_Climate)
 
 CONF_DEVICE_ID = "samsung_ac_device_id"
 CONF_DEVICE_ADDRESS = "address"
+CONF_LOCAL_DEVICE_ADDRESS = "device_address"
 CONF_DEVICE_ROOM_TEMPERATURE = "room_temperature"
 CONF_DEVICE_ROOM_TEMPERATURE_OFFSET = "room_temperature_offset"
 CONF_DEVICE_TARGET_TEMPERATURE = "target_temperature"
@@ -109,13 +110,16 @@ CONF_DEVICE_OUT_SENSOR_VOLTAGE = "outdoor_voltage"
 CONF_MAP_AUTO_TO_HEAT_COOL = "map_auto_to_heat_cool"
 CONF_DEBUG_LOG_MESSAGES_ON_CHANGE = "debug_log_messages_on_change"
 CONF_NON_NASA_TX_DELAY_MS = "non_nasa_tx_delay_ms"
+CONF_FLOW_CONTROL_TX_DELAY_MS = "flow_control_tx_delay_ms"
 CONF_DEVICE_FILTER_RESET = "filter_reset"
 CONF_DEVICE_FILTER_WARNING = "filter_warning"
 CONF_DEVICE_DEFROSTING = "defrosting"
 
 # Named binary sensors backed by a NASA message (NASA only)
 NASA_BINARY_SENSORS = {
-    CONF_DEVICE_FILTER_WARNING: 0x4027,  # NASA_FILTER_WARNING, cleared by filter_reset (0x4025)
+    # NASA_FILTER_WARNING, cleared by filter_reset (0x4025). Non-NASA publishes the filter bit of
+    # Cmd20 under the same number; filter_reset clears it there with a bit of the control message.
+    CONF_DEVICE_FILTER_WARNING: 0x4027,
     CONF_DEVICE_DEFROSTING: 0x402E,  # ENUM_IN_STATE_DEFROST_MODE
 }
 
@@ -132,12 +136,26 @@ CONF_PRESETS = "presets"
 CONF_PRESET_NAME = "name"
 CONF_PRESET_ENABLED = "enabled"
 CONF_PRESET_VALUE = "value"
+CONF_PRESET_WIRED_CONTROLLER = "wired_controller"
 
 CONF_DEVICE_OUT_OPERATION_ODU_MODE_TEXT = "outdoor_operation_odu_mode"
 CONF_DEVICE_OUT_OPERATION_HEATCOOL_TEXT = "outdoor_operation_heatcool"
 
 
+def validate_wired_controller_sleep(conf):
+    # The wired controller Sleep always makes the unit report 0x4060 = 1
+    if conf.get(CONF_PRESET_WIRED_CONTROLLER, False) and conf[CONF_PRESET_VALUE] != 1:
+        raise cv.Invalid(
+            f"'{CONF_PRESET_VALUE}' must be 1 when '{CONF_PRESET_WIRED_CONTROLLER}' is enabled"
+        )
+    return conf
+
+
 def preset_entry(name: str, value: int, displayName: str):
+    extra = {}
+    if name == "sleep":
+        # NASA only: set Sleep through 0x4048, like the wired controller does
+        extra[cv.Optional(CONF_PRESET_WIRED_CONTROLLER, default=False)] = cv.boolean
     return (
         cv.Optional(name, default=False),
         cv.Any(
@@ -147,7 +165,9 @@ def preset_entry(name: str, value: int, displayName: str):
                     cv.Optional(CONF_PRESET_ENABLED, default=False): cv.boolean,
                     cv.Optional(CONF_PRESET_NAME, default=displayName): cv.string,
                     cv.Optional(CONF_PRESET_VALUE, default=value): cv.int_,
-                }
+                    **extra,
+                },
+                validate_wired_controller_sleep,
             ),
         ),
     )
@@ -160,6 +180,13 @@ PRESETS = {
     "longreach": {"value": 6, "displayName": "LongReach"},
     "eco": {"value": 7, "displayName": "Eco"},
     "windfree": {"value": 9, "displayName": "WindFree"},
+}
+
+ReportedPreset = samsung_ac.enum("ReportedPreset", is_class=True)
+REPORTED_PRESETS = {
+    "quiet": ReportedPreset.Quiet,
+    "fast": ReportedPreset.Fast,
+    "windfree": ReportedPreset.WindFree,
 }
 
 CAPABILITIES_SCHEMA = cv.Schema(
@@ -209,13 +236,9 @@ CUSTOM_SENSOR_SCHEMA = cv.Any(
     CUSTOM_BINARY_SENSOR_SCHEMA,
 )
 
-# These message numbers already have a dedicated control or state mapping.
-# Keep this in sync with is_custom_switch_message() in protocol.cpp.
-CUSTOM_SWITCH_RESERVED_MESSAGES = {
-    0x4000, 0x4001, 0x4002, 0x4006, 0x4007, 0x4011, 0x4016,
-    0x4025, 0x4027, 0x4028, 0x402E, 0x4038, 0x4046, 0x4048,
-    0x4060, 0x4065, 0x4066, 0x407E, 0x4111, 0x8001, 0x8003,
-}
+# Only documented binary controls tested on a matching unit are allowed.
+# Keep synchronized with is_custom_switch_message() in protocol.cpp.
+CUSTOM_SWITCH_ALLOWED_MESSAGES = {0x406D}
 
 
 def validate_custom_switch_message(value):
@@ -224,8 +247,8 @@ def validate_custom_switch_message(value):
     message = cv.hex_int(value)
     if not 1 <= message <= 0xFFFF or message & 0x0600:
         raise cv.Invalid("custom_switch message must be a 16-bit NASA Enum (not a Variable or Structure)")
-    if message in CUSTOM_SWITCH_RESERVED_MESSAGES:
-        raise cv.Invalid("custom_switch message conflicts with a built-in Samsung control or state")
+    if message not in CUSTOM_SWITCH_ALLOWED_MESSAGES:
+        raise cv.Invalid("custom_switch message is not an approved writable NASA binary control (currently 0x406D only)")
     return message
 
 
@@ -313,20 +336,13 @@ def validate_device(config):
         if not re.fullmatch(r"20\.[0-9a-fA-F]{2}\.[0-9a-fA-F]{2}", config[CONF_DEVICE_ADDRESS]):
             raise cv.Invalid("display_light is only supported for NASA indoor devices (20.cc.aa)")
         config[CONF_DEVICE_ADDRESS] = config[CONF_DEVICE_ADDRESS].lower()
-    if CONF_DEVICE_FILTER_RESET in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
-        raise cv.Invalid("filter_reset is only supported for NASA devices")
     if CONF_DEVICE_SILENCE_MODE in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
         raise cv.Invalid("silence_mode is only supported for NASA devices")
     switches = config.get(CONF_DEVICE_CUSTOM_SWITCH, [])
     if switches:
         address = config[CONF_DEVICE_ADDRESS].lower()
-        # Only individually addressed NASA devices, never an entire bus/group.
-        if not re.fullmatch(r"(?:[0-9a-f]{2}\.){2}[0-9a-f]{2}", address):
-            raise cv.Invalid("custom_switch is only supported for NASA unicast devices")
-        klass, channel, unit = (int(part, 16) for part in address.split("."))
-        if klass not in (0x10, 0x11, 0x20, 0x30, 0x35, 0x38, 0x40, 0x50, 0x58,
-                         0x59, 0x5A, 0x5B, 0x60, 0x62, 0x65, 0x6A) or 0xFF in (channel, unit):
-            raise cv.Invalid("custom_switch is only supported for NASA unicast devices")
+        if not re.fullmatch(r"20\.[0-9a-f]{2}\.[0-9a-f]{2}", address) or "ff" in address.split(".")[1:]:
+            raise cv.Invalid("custom_switch is only supported for individually addressed NASA indoor/EHS units")
         config[CONF_DEVICE_ADDRESS] = address
         seen = set()
         for index, entry in enumerate(switches):
@@ -336,6 +352,8 @@ def validate_device(config):
                                  path=[CONF_DEVICE_CUSTOM_SWITCH, index, CONF_DEVICE_CUSTOM_MESSAGE])
             seen.add(message)
     for key in NASA_BINARY_SENSORS:
+        if key == CONF_DEVICE_FILTER_WARNING:
+            continue  # Non-NASA indoor units report it in Cmd20
         if key in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
             raise cv.Invalid(f"{key} is only supported for NASA devices")
     return config
@@ -509,16 +527,51 @@ CONF_DEBUG_LOG_MESSAGES = "debug_log_messages"
 CONF_DEBUG_LOG_MESSAGES_RAW = "debug_log_messages_raw"
 
 CONF_NON_NASA_KEEPALIVE = "non_nasa_keepalive"
+CONF_NON_NASA_POWER_SOURCE = "non_nasa_power_source"
+CONF_NON_NASA_MAINS_VOLTAGE = "non_nasa_mains_voltage"
+CONF_NON_NASA_ENERGY_COUNTER = "non_nasa_energy_counter"
+
+NonNasaPowerSource = samsung_ac.enum("NonNasaPowerSource", is_class=True)
+NON_NASA_POWER_SOURCES = {
+    "auto": NonNasaPowerSource.Auto,
+    "cmd8d": NonNasaPowerSource.Cmd8D,
+    "cmda5": NonNasaPowerSource.CmdA5,
+    "cmdf3": NonNasaPowerSource.CmdF3,
+}
 
 CONF_DEBUG_LOG_UNDEFINED_MESSAGES = "debug_log_undefined_messages"
 
 
-CONFIG_SCHEMA = (
+def validate_local_device_address(value):
+    value = cv.string(value).lower()
+    if not re.fullmatch(r"[0-9a-f]{2}\.[0-9a-f]{2}\.[0-9a-f]{2}", value):
+        raise cv.Invalid("device_address must be a NASA address in the format kk.cc.aa")
+    if value[:2] not in {"50", "60", "62", "65", "6a", "80"}:
+        raise cv.Invalid("device_address must use a NASA controller address class (50, 60, 62, 65, 6a, 80)")
+    return value
+
+
+def validate_local_address_conflicts(config):
+    local = config[CONF_LOCAL_DEVICE_ADDRESS]
+    for device in config[CONF_DEVICES]:
+        if device.get(CONF_DEVICE_CUSTOM_SWITCH) and sum(
+            other[CONF_DEVICE_ADDRESS].lower() == device[CONF_DEVICE_ADDRESS].lower()
+            for other in config[CONF_DEVICES]
+        ) > 1:
+            raise cv.Invalid("custom_switch requires a unique device address")
+        if device[CONF_DEVICE_ADDRESS].lower() == local:
+            raise cv.Invalid("device_address must not match a configured device address")
+    return config
+
+
+CONFIG_SCHEMA = cv.All((
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(Samsung_AC),
             # cv.Optional(CONF_PAUSE, default=False): cv.boolean,
+            cv.Optional(CONF_LOCAL_DEVICE_ADDRESS, default="80.ff.00"): validate_local_device_address,
             cv.Optional(CONF_FLOW_CONTROL_PIN): pins.gpio_output_pin_schema,
+            cv.Optional(CONF_FLOW_CONTROL_TX_DELAY_MS, default=0): cv.int_range(min=0, max=100),
             cv.Optional(CONF_DEBUG_MQTT_HOST, default=""): cv.string,
             cv.Optional(CONF_DEBUG_MQTT_PORT, default=1883): cv.int_,
             cv.Optional(CONF_DEBUG_MQTT_USERNAME, default=""): cv.string,
@@ -526,6 +579,13 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_DEBUG_LOG_MESSAGES, default=False): cv.boolean,
             cv.Optional(CONF_DEBUG_LOG_MESSAGES_RAW, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_KEEPALIVE, default=False): cv.boolean,
+            cv.Optional(CONF_NON_NASA_POWER_SOURCE, default="auto"): cv.enum(
+                NON_NASA_POWER_SOURCES, lower=True
+            ),
+            cv.Optional(CONF_NON_NASA_MAINS_VOLTAGE, default=230.0): cv.float_range(
+                min=80.0, max=280.0
+            ),
+            cv.Optional(CONF_NON_NASA_ENERGY_COUNTER, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_TX_DELAY_MS, default=0): cv.int_range(
                 min=0, max=1000
             ),
@@ -537,21 +597,7 @@ CONFIG_SCHEMA = (
     )
     .extend(uart.UART_DEVICE_SCHEMA)
     .extend(cv.polling_component_schema("30s"))
-)
-
-
-def validate_custom_switch_devices(config):
-    # Repeated device entries would otherwise replace each other in the address map.
-    devices = config[CONF_DEVICES]
-    addresses = [device[CONF_DEVICE_ADDRESS].lower() for device in devices]
-    for index, device in enumerate(devices):
-        if device.get(CONF_DEVICE_CUSTOM_SWITCH) and addresses.count(addresses[index]) > 1:
-            raise cv.Invalid("custom_switch requires a unique device address",
-                             path=[CONF_DEVICES, index, CONF_DEVICE_ADDRESS])
-    return config
-
-
-CONFIG_SCHEMA = cv.All(CONFIG_SCHEMA, validate_custom_switch_devices)
+), validate_local_address_conflicts)
 
 
 async def to_code(config):
@@ -638,6 +684,17 @@ async def to_code(config):
                 none_added = True
                 cg.add(var_dev.add_alt_mode("None", 0))
             cg.add(var_dev.add_alt_mode(preset_name, preset_value))
+            if preset in REPORTED_PRESETS:
+                # Non-NASA units report these presets without a value of their own
+                cg.add(
+                    var_dev.set_reported_preset_value(
+                        REPORTED_PRESETS[preset], preset_value
+                    )
+                )
+            if isinstance(preset_conf, dict) and preset_conf.get(
+                CONF_PRESET_WIRED_CONTROLLER, False
+            ):
+                cg.add(var_dev.set_sleep_wired_controller(preset_value))
             # Match C++ standard presets without folding non-ASCII custom names.
             if not preset_name.isascii() or preset_name.upper() not in climate.CLIMATE_PRESETS:
                 custom_presets.append(preset_name)
@@ -845,23 +902,40 @@ async def to_code(config):
 
         cg.add(var.register_device(var_dev))
 
-    # If debug MQTT is enabled on ESP32, we need ESP-IDF's built-in mqtt component.
-    # ESPHome may exclude it by default to reduce compile time, so re-enable it only when needed.
+    # If debug MQTT is enabled on ESP32, we need ESP-IDF's mqtt component.
+    # Up to ESP-IDF 5 it is built in, but ESPHome may exclude it by default to reduce compile time,
+    # so re-enable it only when needed. ESP-IDF 6 moved it to an external component.
     if CORE.is_esp32 and config[CONF_DEBUG_MQTT_HOST]:
         cg.add_define("SAMSUNG_AC_DEBUG_MQTT")
         try:
-            from esphome.components.esp32 import include_builtin_idf_component
+            from esphome.components.esp32 import idf_version
 
-            include_builtin_idf_component("mqtt")
+            mqtt_is_external = idf_version() >= cv.Version(6, 0, 0)
         except Exception:
+            mqtt_is_external = False
+
+        if mqtt_is_external:
+            from esphome.components.esp32 import add_idf_component
+
+            add_idf_component(name="espressif/mqtt", ref="1.0.0")
+            # esp-mqtt links esp_tls even for plain MQTT
+            from esphome.components.esp32 import request_tls
+
+            request_tls()
+        else:
             try:
-                from esphome.components.esp32 import include_idf_component
+                from esphome.components.esp32 import include_builtin_idf_component
 
-                include_idf_component("mqtt")
+                include_builtin_idf_component("mqtt")
             except Exception:
-                from esphome.components.esp32 import add_idf_component
+                try:
+                    from esphome.components.esp32 import include_idf_component
 
-                add_idf_component("mqtt")
+                    include_idf_component("mqtt")
+                except Exception:
+                    from esphome.components.esp32 import add_idf_component
+
+                    add_idf_component("mqtt")
 
     cg.add(
         var.set_debug_mqtt(
@@ -874,10 +948,15 @@ async def to_code(config):
 
     # Mapping of config keys to their corresponding methods
     config_actions = {
+        CONF_LOCAL_DEVICE_ADDRESS: var.set_device_address,
         CONF_DEBUG_LOG_MESSAGES: var.set_debug_log_messages,
         CONF_DEBUG_LOG_MESSAGES_RAW: var.set_debug_log_messages_raw,
         CONF_NON_NASA_KEEPALIVE: var.set_non_nasa_keepalive,
+        CONF_NON_NASA_POWER_SOURCE: var.set_non_nasa_power_source,
+        CONF_NON_NASA_MAINS_VOLTAGE: var.set_non_nasa_mains_voltage,
+        CONF_NON_NASA_ENERGY_COUNTER: var.set_non_nasa_energy_counter,
         CONF_NON_NASA_TX_DELAY_MS: var.set_non_nasa_tx_delay_ms,
+        CONF_FLOW_CONTROL_TX_DELAY_MS: var.set_flow_control_tx_delay_ms,
         CONF_DEBUG_LOG_UNDEFINED_MESSAGES: var.set_debug_log_undefined_messages,
         CONF_DEBUG_LOG_MESSAGES_ON_CHANGE: var.set_debug_log_messages_on_change,
     }

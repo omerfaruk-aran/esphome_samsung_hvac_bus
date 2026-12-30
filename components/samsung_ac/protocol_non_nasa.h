@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <list>
 #include <vector>
 #include <map>
@@ -69,6 +70,26 @@ namespace esphome
             NonNasaWindDirection wind_direction = NonNasaWindDirection::Stop;
 
             bool power = false;
+            bool filter_warning = false; // the unit asks for its filter to be cleaned
+
+            std::string to_string();
+        };
+
+        struct NonNasaCommand2F // from indoor unit
+        {
+            float room_temp = 0; // degrees Celsius, resolution 0.1
+            float pipe_in = 0;
+            float pipe_out = 0;
+
+            std::string to_string();
+        };
+
+        struct NonNasaCommand23 // from indoor unit
+        {
+            uint16_t fan_rpm = 0;  // fan speed of the indoor unit
+            bool windfree = false; // WindFree is active
+            bool quiet = false;    // Quiet (the Comfort option of the remote sets it too)
+            bool fast = false;     // Fast
 
             std::string to_string();
         };
@@ -114,7 +135,7 @@ namespace esphome
             uint8_t inverter_target_frequency_hz = 0;
             uint8_t inverter_current_frequency_hz = 0;
             bool outdoor_unit_bldc_fan = false;
-            uint8_t outdoor_unit_error_code = 0;
+            uint16_t outdoor_unit_error_code = 0;
 
             std::string to_string();
         };
@@ -124,6 +145,23 @@ namespace esphome
             float inverter_current_a = 0;
             float inverter_voltage_v = 0;
             float inverter_power_w = 0;
+            // False when the message holds the state of the indoor unit instead (seen on single splits)
+            bool holds_power = true;
+
+            std::string to_string();
+        };
+
+        struct NonNasaCommandA5 // from outdoor unit
+        {
+            uint16_t input_power_w = 0;
+
+            std::string to_string();
+        };
+
+        struct NonNasaCommandC5 // from outdoor unit
+        {
+            // Energy the unit has used since it was switched on, in steps of 0.1 kWh
+            uint8_t energy_steps = 0;
 
             std::string to_string();
         };
@@ -163,15 +201,26 @@ namespace esphome
 
         enum class NonNasaCommand : uint8_t
         {
+            Cmd16 = 0x16, // board cc of a multi split: gas pipe temperatures of the ports
+            Cmd17 = 0x17, // board cc: liquid pipe temperatures of ports B to D
+            Cmd18 = 0x18, // board cc: liquid pipe temperature of port A
+            Cmd1C = 0x1c, // indoor unit: paged data (filter run time, error history)
             Cmd20 = 0x20,
+            Cmd23 = 0x23,
+            Cmd24 = 0x24, // indoor unit: relative humidity
+            Cmd2F = 0x2f,
+            Cmd40 = 0x40, // indoor unit: capacity request
             Cmd54 = 0x54,
             Cmd8D = 0x8d,
+            CmdA5 = 0xa5,
             CmdC0 = 0xc0,
             CmdC1 = 0xc1,
+            CmdC5 = 0xc5,
             CmdC6 = 0xc6,
             CmdF0 = 0xf0,
             CmdF1 = 0xf1,
             CmdF3 = 0xf3,
+            CmdF4 = 0xf4, // outdoor unit of a single split: DC link voltage
             CmdF8 = 0xF8,
         };
 
@@ -189,10 +238,14 @@ namespace esphome
             union
             {
                 NonNasaCommand20 command20;
+                NonNasaCommand23 command23;
+                NonNasaCommand2F command2F;
                 NonNasaCommandRaw command54; // Control message ack
                 NonNasaCommand8D command8D;
+                NonNasaCommandA5 commandA5;
                 NonNasaCommandC0 commandC0;
                 NonNasaCommandC1 commandC1;
+                NonNasaCommandC5 commandC5;
                 NonNasaCommandC6 commandC6;
                 NonNasaCommandF0 commandF0;
                 NonNasaCommandF1 commandF1;
@@ -215,6 +268,9 @@ namespace esphome
             NonNasaMode mode = NonNasaMode::Heat;
             bool power = false;
             NonNasaWindDirection wind_direction = NonNasaWindDirection::Stop;
+            // Ask the indoor unit to clear its filter counter and filter warning. The state fields
+            // above are sent unchanged with it.
+            bool filter_reset = false;
 
             std::vector<uint8_t> encode();
             std::string to_string();
@@ -229,6 +285,10 @@ namespace esphome
             uint32_t time_sent;
             uint8_t retry_count;
             uint8_t resend_count;
+            // A filter reset on its own changes nothing else: while it waits for its Cmd54 it keeps
+            // carrying the state the unit reports, so that a resend cannot undo a change made with
+            // the remote in the meantime.
+            bool state_from_unit = false;
         };
 
         extern std::list<NonNasaRequestQueueItem> nonnasa_requests;
@@ -240,6 +300,22 @@ namespace esphome
 
         DecodeResult try_decode_non_nasa_packet(std::vector<uint8_t> &data);
         void process_non_nasa_packet(MessageTarget *target);
+
+        // What an indoor unit says about itself in Cmd28. It is written to the log when it is first
+        // seen and when it changes; nothing is published.
+        struct NonNasaIdentification
+        {
+            std::string option_codes[3];  // [0] is the product option code; empty: not seen or never written
+            float rated_cooling_kw = NAN; // rated capacity in cooling
+            float rated_heating_kw = NAN; // rated capacity in heating
+        };
+
+        // An option code as Samsung prints it (011C05-17EA29-271920-3715D4) from the two halves of five
+        // bytes that Cmd28 carries. Empty when the code was never written (all ff).
+        std::string non_nasa_option_code(const uint8_t *first_half, const uint8_t *second_half);
+
+        // The identification read from the unit at this address so far, or nullptr.
+        const NonNasaIdentification *non_nasa_identification(const std::string &address);
 
         class NonNasaProtocol : public Protocol
         {

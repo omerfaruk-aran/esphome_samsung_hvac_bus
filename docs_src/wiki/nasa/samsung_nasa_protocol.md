@@ -239,7 +239,7 @@ Below tables show the available information from these files in a concise layout
 | 0x4045 | NASA_USE_SILENCE     | | Silence mode supported | 1 on AC052RNMDKG |
 | 0x4046 | ENUM_IN_SILENCE | NASA_CONTROL_SILENCE   | Silence mode   | 0 Off, 1 On. Readable and writable. Observed on AC052RNMDKG: used by the Quiet button of the Samsung wired controller |
 | 0x4047 | ENUM_IN\*??     | | | seen in NASA data from EHS Mono HT Quiet |
-| 0x4048 | ENUM*IN*?? | | | seen in NASA data from EHS Mono HT Quiet |
+| 0x4048 | ENUM*IN*?? | | | Sleep of the wired controller. Observed on AC052RNMDKG with a Samsung wired controller: its Sleep button sets this to 1 and the unit sets 0x4060 = 1 in the same second; writing 1 shows the Sleep icon on the controller, writing 0 clears it and 0x4060 goes back to 0. Used by the `sleep` preset with `wired_controller: true`. Also seen in NASA data from EHS Mono HT Quiet |
 | 0x404F | ENUM*IN*?? | | | seen in NASA data from EHS Mono HT Quiet |
 | 0x4050 | NASA\*CONTROL_SILENCT  | | | |
 | 0x4051 | ENUM_IN\*??     | | | seen in NASA data from EHS Mono HT Quiet |
@@ -249,7 +249,7 @@ Below tables show the available information from these files in a concise layout
 | 0x405D | NASA_USE_DESIRED_HUMIDITY    | | | |
 | 0x405E | NASA_CONTROL_DESIRED_HUMIDITY   | | | |
 | 0x405F | ENUM_IN\*??     | | | seen in NASA data from EHS Mono HT Quiet |
-| 0x4060 | ENUM\*IN_ALTERNATIVE_MODE    | NASA_ALTERNATIVE_MODE  | Alternative mode (presets) | 0 Off, 1 Sleep, 2 Quiet, 3 Fast, 6 Long reach, 7 Eco, 9 WindFree (values used by the component presets). Observed on AC052RNMDKG with a Samsung wired controller: its Sleep button is a 6 h off timer kept in the controller and leaves this at 0 |
+| 0x4060 | ENUM\*IN_ALTERNATIVE_MODE    | NASA_ALTERNATIVE_MODE  | Alternative mode (presets) | 0 Off, 1 Sleep, 2 Quiet, 3 Fast, 6 Long reach, 7 Eco, 9 WindFree (values used by the component presets). Observed on AC052RNMDKG with a Samsung wired controller: its Sleep button sets this to 1 (through 0x4048). Writing 1 here directly is accepted, but the controller does not show its Sleep icon |
 | 0x4063 | NASA_EHS_INDOOR_POWER  | | | |
 | 0x4064 | NASA_EHS_INDOOR_OPMODE | | | |
 | 0x4065 | ENUM_IN_WATER_HEATER_POWER   | NASA_DHW_POWER    | Water heater power  | 0 Off, 1 On |

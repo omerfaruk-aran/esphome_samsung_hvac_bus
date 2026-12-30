@@ -9,7 +9,7 @@
       
       
       
-        <link rel="prev" href="../Installation-Guide/">
+        <link rel="prev" href="../Display-Light/">
       
       
         <link rel="next" href="../Development/">
@@ -469,6 +469,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Display-Light/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Display Light (NASA)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -638,6 +666,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#occasional-sending-packet-retries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Occasional Sending Packet Retries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#debugging-data-reception" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -727,6 +766,34 @@
     
   
     NASA vs NonNASA Protocols
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../NonNASA-Protocol-Notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NonNASA Protocol Notes
   
 
     
@@ -1106,6 +1173,11 @@
 <li><strong>Disable Serial Logging</strong><br />
   For some boards, like NodeMCU, serial logging may interfere with RS485 communication. You can disable serial logging by adding <code>baud_rate: 0</code> to the logger section of your YAML file.</li>
 </ul>
+<h3 id="occasional-sending-packet-retries">Occasional Sending Packet Retries<a class="headerlink" href="#occasional-sending-packet-retries" title="Permanent link">&para;</a></h3>
+<p>If you use <code>flow_control_pin</code> and logs show occasional retries sending packets,
+try adding <code>flow_control_tx_delay_ms: 2</code> under <code>samsung_ac</code>. This waits 2 ms after
+enabling the transmit pin before sending. The allowed range is 0–100 ms, default 0 (no delay); the option
+has no effect without a flow-control pin. It does not change the delay after sending.</p>
 <h3 id="debugging-data-reception">Debugging Data Reception<a class="headerlink" href="#debugging-data-reception" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Dump Incoming Data</strong><br />

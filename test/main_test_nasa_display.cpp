@@ -101,6 +101,51 @@ static void test_encoding()
     assert(decoded.decode(bytes).type == DecodeResultType::Discard);
 }
 
+static void test_configurable_device_address()
+{
+    assert(Address::get_my_address().to_string() == "80.ff.00");
+    Address::set_my_address(Address::parse("62.00.fe"));
+    assert(Address::get_my_address().to_string() == "62.00.fe");
+
+    DisplayTarget target;
+    auto request = Packet::create(Address::parse("20.00.02"), DataType::Request,
+                                  MessageNumber::ENUM_in_operation_power, 1);
+    auto data = request.encode();
+    Packet decoded;
+    assert(decoded.decode(data).type == DecodeResultType::Processed);
+    assert(decoded.sa.to_string() == "62.00.fe");
+
+    auto ack = reply(request, DataType::Ack);
+    ack.da = Address::parse("80.ff.00");
+    receive(target, ack);
+    assert(target.acks == 0);
+    ack.da = Address::parse("62.00.fe");
+    receive(target, ack);
+    assert(target.acks == 1);
+
+    NasaProtocol protocol;
+    protocol.enable_display_light("20.00.02");
+    protocol.protocol_update(&target);
+    auto read = target.last_packet();
+    assert(read.sa.to_string() == "62.00.fe");
+    auto response = reply(read, DataType::Response, 1);
+    response.da = Address::parse("80.ff.00");
+    handle(protocol, target, response);
+    assert(target.confirmed() == 0);
+    response.da = Address::parse("62.00.fe");
+    handle(protocol, target, response);
+    assert(target.confirmed() == 1);
+
+    Address::set_my_address(Address::parse("60.01.a5"));
+    auto other = Packet::create(Address::parse("20.00.02"), DataType::Request,
+                                MessageNumber::ENUM_in_operation_power, 1);
+    auto other_data = other.encode();
+    assert(decoded.decode(other_data).type == DecodeResultType::Processed);
+    assert(decoded.sa.to_string() == "60.01.a5");
+
+    Address::set_my_address(Address::parse("80.ff.00"));
+}
+
 static void test_reads()
 {
     NasaProtocol protocol;
@@ -440,8 +485,62 @@ static void test_manual_refresh()
     assert(target.all_publish_data.size() == 4);
 }
 
+// The last selected preset wins while the previous one is still queued (wired controller Sleep, 0x4048).
+static int queued_value(const Packet &packet, MessageNumber number)
+{
+    int found = -1;
+    for (const auto &message : packet.messages)
+        if (message.messageNumber == number)
+        {
+            assert(found == -1);
+            found = message.value;
+        }
+    return found;
+}
+
+static Packet send_presets(vector<ProtocolRequest> requests)
+{
+    NasaProtocol protocol;
+    DisplayTarget target;
+    for (auto &request : requests)
+        protocol.publish_request(&target, "20.00.02", request);
+    protocol.protocol_update(&target);
+    assert(target.all_publish_data.size() == 1);
+    return target.last_packet();
+}
+
+static void test_wired_sleep_quick_transitions()
+{
+    ProtocolRequest sleep, quiet, leave_sleep;
+    sleep.sleep_wired_controller = true;
+    quiet.alt_mode = 2;
+    leave_sleep.sleep_wired_controller = false; // Unit already in Sleep
+    leave_sleep.alt_mode = 2;
+
+    // Sleep, then Quiet before the unit reports Sleep: only Quiet is sent
+    auto packet = send_presets({sleep, quiet});
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == 2);
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == -1);
+
+    // Quiet, then Sleep: only the wired Sleep is sent
+    packet = send_presets({quiet, sleep});
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == 1);
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == -1);
+
+    // In Sleep: Quiet then Sleep again keeps the unit in Sleep
+    packet = send_presets({leave_sleep, sleep});
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == 1);
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == -1);
+
+    // In Sleep: Sleep, then Quiet (request still sees Sleep) leaves Sleep
+    packet = send_presets({sleep, leave_sleep});
+    assert(queued_value(packet, MessageNumber::ENUM_in_wired_controller_sleep) == 0);
+    assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == 2);
+}
+
 int main()
 {
+    test_configurable_device_address();
     test_encoding();
     test_reads();
     test_commands_and_merging();
@@ -452,5 +551,6 @@ int main()
     test_absent_and_climate_only();
     test_decoder_and_power_refresh();
     test_manual_refresh();
+    test_wired_sleep_quick_transitions();
     cout << "NASA display tests passed" << endl;
 }

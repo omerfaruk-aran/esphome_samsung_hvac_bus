@@ -14,6 +14,20 @@ namespace esphome
         extern bool non_nasa_keepalive;
         extern uint16_t non_nasa_tx_delay_ms;
 
+        // Which message the power and energy of a Non-NASA outdoor unit are taken from
+        enum class NonNasaPowerSource : uint8_t
+        {
+            Auto = 0, // the first of Cmd8D, CmdA5, CmdF3 that the unit currently sends
+            Cmd8D = 1,
+            CmdA5 = 2,
+            CmdF3 = 3,
+        };
+        extern NonNasaPowerSource non_nasa_power_source;
+        // Mains voltage for the power estimate from the CmdF3 current
+        extern float non_nasa_mains_voltage;
+        // Let the energy follow the unit's own counter (CmdC5) where the unit has one
+        extern bool non_nasa_energy_counter;
+
         enum class DecodeResultType
         {
             Fill = 1,
@@ -72,6 +86,16 @@ namespace esphome
         typedef std::string AltModeName;
         typedef uint8_t AltMode;
 
+        // A preset that a unit reports without a protocol value of its own (Non-NASA units, Cmd23).
+        // The device maps it to the value configured for that preset in YAML.
+        enum class ReportedPreset : uint8_t
+        {
+            None = 0,
+            Quiet = 1,
+            Fast = 2,
+            WindFree = 3,
+        };
+
         struct AltModeDesc
         {
             AltModeName name;
@@ -118,6 +142,7 @@ namespace esphome
             virtual void set_water_heater_mode(const std::string address, WaterHeaterMode waterheatermode) = 0;
             virtual void set_fanmode(const std::string address, FanMode fanmode) = 0;
             virtual void set_altmode(const std::string address, AltMode altmode) = 0;
+            virtual void set_reported_preset(const std::string address, ReportedPreset preset) = 0;
             virtual void set_swing_vertical(const std::string address, bool vertical) = 0;
             virtual void set_swing_horizontal(const std::string address, bool horizontal) = 0;
             virtual void set_custom_sensor(const std::string address, uint16_t message_number, float value) = 0;
@@ -149,6 +174,7 @@ namespace esphome
             optional<FanMode> fan_mode;
             optional<SwingMode> swing_mode;
             optional<AltMode> alt_mode;
+            optional<bool> sleep_wired_controller;
         };
 
         class Protocol
@@ -175,6 +201,7 @@ namespace esphome
 
         bool is_nasa_address(const std::string &address);
         bool is_custom_switch_message(uint16_t message);
+        bool is_custom_switch_target(const std::string &address);
 
         // thermo: 0x4028, defrost: 0x402E, mode_real: 0x4002 (11 auto cool, 12 auto dry, 13 auto fan, 14 auto heat)
         Action calc_action(bool power, Mode mode, optional<bool> thermo, optional<bool> defrost,

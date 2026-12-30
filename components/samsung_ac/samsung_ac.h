@@ -78,6 +78,13 @@ namespace esphome
         this->flow_control_pin_ = flow_control_pin;
       }
 
+      void set_flow_control_tx_delay_ms(uint32_t value)
+      {
+        this->flow_control_tx_delay_ms_ = value;
+      }
+
+      void set_device_address(const std::string &address);
+
       void set_debug_mqtt(std::string host, int port, std::string username, std::string password)
       {
         debug_mqtt_host = host;
@@ -101,6 +108,21 @@ namespace esphome
       void set_non_nasa_keepalive(bool value)
       {
         non_nasa_keepalive = value;
+      }
+
+      void set_non_nasa_power_source(NonNasaPowerSource value)
+      {
+        non_nasa_power_source = value;
+      }
+
+      void set_non_nasa_mains_voltage(float value)
+      {
+        non_nasa_mains_voltage = value;
+      }
+
+      void set_non_nasa_energy_counter(bool value)
+      {
+        non_nasa_energy_counter = value;
       }
 
       void set_non_nasa_tx_delay_ms(uint16_t value)
@@ -239,6 +261,12 @@ namespace esphome
                                  { dev->update_altmode(altmode); });
       }
 
+      void set_reported_preset(const std::string address, ReportedPreset preset) override
+      {
+        execute_if_device_exists(address, [preset](Samsung_AC_Device *dev)
+                                 { dev->update_reported_preset(preset); });
+      }
+
       void set_swing_vertical(const std::string address, bool vertical) override
       {
         execute_if_device_exists(address, [vertical](Samsung_AC_Device *dev)
@@ -330,6 +358,7 @@ namespace esphome
 
       // settings from yaml
       GPIOPin *flow_control_pin_{nullptr};
+      uint32_t flow_control_tx_delay_ms_{0};
       std::string debug_mqtt_host = "";
       uint16_t debug_mqtt_port = 1883;
       std::string debug_mqtt_username = "";

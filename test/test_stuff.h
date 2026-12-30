@@ -4,6 +4,7 @@
 #include <cassert>
 #include <optional>
 #include <set>
+#include <map>
 #include "esphome/core/optional.h"
 
 #include "../components/samsung_ac/util.h"
@@ -29,8 +30,6 @@ public:
         cout << "> publish_data " << last_publish_data << endl;
     }
 
-    void set_outdoor_operation_odu_mode_text_sensor(const std::string &address, int value) override {}
-    void set_outdoor_operation_heatcool_text_sensor(const std::string &address, int value) override {}
 
     void ack_data(uint8_t id) override
     {
@@ -186,6 +185,15 @@ public:
         last_set_altmode_value = altmode;
     }
 
+    std::string last_set_reported_preset_address;
+    ReportedPreset last_set_reported_preset_value;
+    void set_reported_preset(const std::string address, ReportedPreset preset) override
+    {
+        cout << "> " << address << " set_reported_preset=" << to_string((int)preset) << endl;
+        last_set_reported_preset_address = address;
+        last_set_reported_preset_value = preset;
+    }
+
     std::string last_set_swing_vertical_address;
     bool last_set_swing_vertical_value;
     void set_swing_vertical(const std::string address, bool vertical) override
@@ -205,9 +213,11 @@ public:
     }
 
     std::set<uint16_t> last_custom_sensors;
+    std::map<std::string, float> last_custom_sensor_values; // by "address/message number"
     void set_custom_sensor(const std::string address, uint16_t message_number, float value) override
         {
             last_custom_sensors.insert(message_number);
+            last_custom_sensor_values[address + "/" + std::to_string(message_number)] = value;
         }
 
     // Cmd8D: Power/Energy methods
@@ -272,6 +282,24 @@ public:
         cout << "> " << address << " set_error_code=" << to_string(error_code) << endl;
         last_set_error_code_address = address;
         last_set_error_code_value = error_code;
+    }
+
+    std::string last_set_outdoor_operation_odu_mode_text_sensor_address;
+    int last_set_outdoor_operation_odu_mode_text_sensor_value;
+    void set_outdoor_operation_odu_mode_text_sensor(const std::string &address, int value) override
+    {
+        cout << "> " << address << " set_outdoor_operation_odu_mode_text_sensor=" << to_string(value) << endl;
+        last_set_outdoor_operation_odu_mode_text_sensor_address = address;
+        last_set_outdoor_operation_odu_mode_text_sensor_value = value;
+    }
+
+    std::string last_set_outdoor_operation_heatcool_text_sensor_address;
+    int last_set_outdoor_operation_heatcool_text_sensor_value;
+    void set_outdoor_operation_heatcool_text_sensor(const std::string &address, int value) override
+    {
+        cout << "> " << address << " set_outdoor_operation_heatcool_text_sensor=" << to_string(value) << endl;
+        last_set_outdoor_operation_heatcool_text_sensor_address = address;
+        last_set_outdoor_operation_heatcool_text_sensor_value = value;
     }
 
         void assert_only_address(const std::string address)

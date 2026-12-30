@@ -40,14 +40,36 @@ jobs:
       with:
         yaml-file: .github/conf_esp_idf.yml
 
-  #tests:
-  #  runs-on: ubuntu-latest     
-  #  steps:
-  #  - uses: actions/checkout@v3
-  #  - name: install cpp
-  #    run: sudo apt-get install -y build-essential
-  #  - name: chmod
-  #    run: sudo chmod +x test/*.sh
-  #  - name: runtest
-  #    run: sudo test/test.sh
-      
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Install ESPHome
+      run: pip install esphome
+    - name: NASA tests
+      run: sh test/test_nasa.sh
+    - name: NASA display tests
+      run: sh test/build_and_run.sh test/main_test_nasa_display.cpp
+    - name: Non-NASA queue tests
+      run: sh test/test_non_nasa_queue.sh
+    - name: Non-NASA error code tests
+      run: sh test/test_non_nasa_error_code.sh
+    - name: Non-NASA temperature tests
+      run: sh test/test_non_nasa_temperatures.sh
+    - name: Non-NASA alt mode tests
+      run: sh test/test_non_nasa_altmode.sh
+    - name: Non-NASA power tests
+      run: sh test/test_non_nasa_power.sh
+    - name: Non-NASA unit sample tests
+      run: sh test/test_non_nasa_units.sh
+    - name: Non-NASA full regression suite
+      run: sh test/test_non_nasa.sh
+    - name: Python schema and codegen tests
+      run: |
+        for test in test/test_*.py; do
+          echo "==== $test ===="
+          python "$test" || exit 1
+        done

@@ -3,6 +3,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -124,6 +125,19 @@ class ClimateCustomModesTest(unittest.IsolatedAsyncioTestCase):
         modes = [event[2] for event in events if event[:2] == ("unit", "add_alt_mode")]
         self.assertEqual(modes, [("None", 0)] + [(name, 40 + index) for index, name in enumerate(names)])
 
+    async def test_reported_presets_use_the_configured_values(self):
+        # Non-NASA units report Quiet, Fast and WindFree by name; the device gets the configured
+        # value of each enabled one, and nothing for a preset that is not enabled.
+        events = await self.generate({"presets": {
+            "quiet": True,
+            "fast": {"enabled": False, "value": 30},
+            "windfree": {"enabled": True, "name": "Breeze", "value": 41},
+            "eco": True,
+        }})
+        reported = [(str(event[2][0]).split("::")[-1], event[2][1]) for event in events
+                    if event[:2] == ("unit", "set_reported_preset_value")]
+        self.assertEqual(reported, [("Quiet", 2), ("WindFree", 41)])
+
     async def test_standard_preset_names_remain_standard_case_insensitively(self):
         for name in ("None", "eCo", "Away", "Boost", "Comfort", "Home", "Sleep", "Activity"):
             with self.subTest(name=name):
@@ -198,7 +212,13 @@ class GeneratedClimateModesTest(unittest.TestCase):
             ("non_nasa_climate", '{"Turbo"}', '{"LongReach", "WindFree"}'),
         ):
             with self.subTest(entity=entity):
-                registration = source.index(f"App.register_climate({entity}")
+                # Older ESPHome registers the entity with App.register_climate(), 2026.12 does it
+                # with Application::configure_climate()
+                registration = re.search(
+                    rf"(App\.register_climate|Application::configure_climate)\({entity}\b", source
+                )
+                self.assertIsNotNone(registration)
+                registration = registration.start()
                 for method, value in (
                     ("set_supported_custom_fan_modes", fan_list),
                     ("set_supported_custom_presets", preset_list),

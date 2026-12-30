@@ -39,6 +39,7 @@ The following Samsung units have been confirmed to work with the NonNASA protoco
 
 - RJ100F5HXBA
 - AJ050NCJ2EG
+- AJ080RCJ4EG (multi-split outdoor) with four AR09RXWXCWKNEU wall units
 
 ### Non-Compatible Models
 

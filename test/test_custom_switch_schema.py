@@ -40,12 +40,12 @@ class CustomSwitchSchemaTest(unittest.TestCase):
                 self.assertEqual(validate_device({"address": address, "custom_switch": []})["custom_switch"], [])
 
     def test_reject_not_unicast_nasa(self):
-        for address in ("00", "c8", "20.gg.00", "20.00", "20.00.001", "b0.00.ff", "20.00.ff", "20.ff.01", "ff.ff.ff"):
+        for address in ("00", "c8", "20.gg.00", "20.00", "20.00.001", "b0.00.ff", "20.00.ff", "20.ff.01", "ff.ff.ff", "10.00.00", "62.00.01"):
             with self.subTest(address=address), self.assertRaises(cv.Invalid):
                 validate_device({"address": address, "custom_switch": [switch()]})
 
     def test_reject_bad_message_types_and_builtin_codes(self):
-        for message in (False, True, -1, 0, 0x10000, 0x4201, 0x4411, 0x461E, *COMPONENT.CUSTOM_SWITCH_RESERVED_MESSAGES):
+        for message in (False, True, -1, 0, 0x10000, 0x4201, 0x4411, 0x461E, 0x4000, 0x4016, 0x406E, 0x4098, 0x40D6, 0x8003):
             with self.subTest(message=message), self.assertRaises(cv.Invalid):
                 validate_device({"address": "20.00.00", "custom_switch": [switch(message)]})
 
@@ -58,9 +58,9 @@ class CustomSwitchSchemaTest(unittest.TestCase):
     def test_reject_duplicate_device_address_and_allow_same_message_on_other_device(self):
         a = {"address": "20.00.00", "custom_switch": [switch()]}
         b = {"address": "20.00.01", "custom_switch": [switch(name="Other")]}
-        self.assertEqual(COMPONENT.validate_custom_switch_devices({"devices": [a, b]})["devices"], [a, b])
+        self.assertEqual(COMPONENT.validate_local_address_conflicts({"devices": [a, b], "device_address": "80.ff.00"})["devices"], [a, b])
         with self.assertRaises(cv.Invalid):
-            COMPONENT.validate_custom_switch_devices({"devices": [a, {"address": "20.00.00"}]})
+            COMPONENT.validate_local_address_conflicts({"devices": [a, {"address": "20.00.00"}], "device_address": "80.ff.00"})
 
     def test_no_inversion_or_restore(self):
         for kwargs in ({"inverted": True}, {"restore_mode": "ALWAYS_ON"}):
