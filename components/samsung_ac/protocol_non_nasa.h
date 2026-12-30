@@ -70,6 +70,7 @@ namespace esphome
             NonNasaWindDirection wind_direction = NonNasaWindDirection::Stop;
 
             bool power = false;
+            bool filter_warning = false; // the unit asks for its filter to be cleaned
 
             std::string to_string();
         };
@@ -267,6 +268,9 @@ namespace esphome
             NonNasaMode mode = NonNasaMode::Heat;
             bool power = false;
             NonNasaWindDirection wind_direction = NonNasaWindDirection::Stop;
+            // Ask the indoor unit to clear its filter counter and filter warning. The state fields
+            // above are sent unchanged with it.
+            bool filter_reset = false;
 
             std::vector<uint8_t> encode();
             std::string to_string();
@@ -281,6 +285,10 @@ namespace esphome
             uint32_t time_sent;
             uint8_t retry_count;
             uint8_t resend_count;
+            // A filter reset on its own changes nothing else: while it waits for its Cmd54 it keeps
+            // carrying the state the unit reports, so that a resend cannot undo a change made with
+            // the remote in the meantime.
+            bool state_from_unit = false;
         };
 
         extern std::list<NonNasaRequestQueueItem> nonnasa_requests;

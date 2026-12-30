@@ -835,6 +835,9 @@ namespace esphome
                 command20.fanspeed = (NonNasaFanspeed)((data[7] & 0b00000111));
                 command20.mode = (NonNasaMode)(data[8] & 0b00111111);
                 command20.power = data[8] & 0b10000000;
+                // Inferred from logs of AR09RXWXCWKNEU units: set on units that show the filter sign,
+                // cleared by "filter reset" on the remote. The wired remote protocol has the same bit.
+                command20.filter_warning = data[9] & 0b00010000;
                 command20.pipe_out = Temperature::decode(data[11]);
 
                 if (command20.wind_direction == (NonNasaWindDirection)0)
@@ -1081,6 +1084,8 @@ namespace esphome
             data[5] = room_temp.encode();
             data[6] = (target_temp.encode() & 31U) | encode_request_fanspeed(fanspeed);
             data[7] = (uint8_t)encode_request_mode(mode);
+            if (filter_reset)
+                data[7] |= 0x20; // clears the filter counter (Cmd1C page 2) and the filter warning
             data[8] = !power ? (uint8_t)0xC0 : (uint8_t)0xF0;
             data[8] |= (individual ? 6U : 4U);
             data[9] = (uint8_t)0x21;
@@ -1177,6 +1182,9 @@ namespace esphome
 
             if (request.swing_mode)
                 queued.swing_mode = request.swing_mode;
+
+            if (request.filter_reset)
+                queued.filter_reset = request.filter_reset;
         }
 
         Mode nonnasa_mode_to_mode(NonNasaMode value)
@@ -1424,6 +1432,9 @@ namespace esphome
                 nonnasa_requests.remove_if([&](const NonNasaRequestQueueItem &item)
                                            { return item.time_sent > 0 &&
                                                     nonpacket_.src == item.request.dst &&
+                                                    // a filter reset sends the state the unit already reports, so
+                                                    // only its Cmd54 confirms it
+                                                    !item.request.filter_reset &&
                                                     request_matches_command20(item.request, nonpacket_.command20); });
                 size_t after_size = nonnasa_requests.size();
                 if (before_size != after_size)
@@ -1451,6 +1462,19 @@ namespace esphome
                 }
                 latest_command20s_[nonpacket_.src] = nonpacket_.command20;
 
+                // A filter reset that is still waiting for its Cmd54 follows the unit's state
+                for (auto &item : nonnasa_requests)
+                {
+                    if (!item.state_from_unit || item.request.dst != nonpacket_.src)
+                        continue;
+                    item.request.room_temp = nonpacket_.command20.room_temp;
+                    item.request.power = nonpacket_.command20.power;
+                    item.request.target_temp = nonpacket_.command20.target_temp;
+                    item.request.fanspeed = nonpacket_.command20.fanspeed;
+                    item.request.mode = nonpacket_.command20.mode;
+                    item.request.wind_direction = nonpacket_.command20.wind_direction;
+                }
+
                 // If a state update comes through after a control message has been sent, but before it
                 // has been acknowledged, it should be ignored. This prevents the UI status bouncing
                 // between states after a command has been issued.
@@ -1474,6 +1498,10 @@ namespace esphome
                     target->set_indoor_eva_in_temperature(nonpacket_.src, nonpacket_.command20.pipe_in.to_celsius());
                 if (!cmd2f_fresh(nonpacket_.src, CMD2F_PIPE_OUT, cmd20_now))
                     target->set_indoor_eva_out_temperature(nonpacket_.src, nonpacket_.command20.pipe_out.to_celsius());
+
+                // Filter warning, published under the message number of the NASA filter warning so
+                // that the filter_warning binary sensor serves both protocols
+                target->set_custom_sensor(nonpacket_.src, 0x4027, nonpacket_.command20.filter_warning ? 1.0f : 0.0f);
 
                 if (!pending_control_message)
                 {
@@ -1799,6 +1827,8 @@ namespace esphome
                 {
                     NonNasaAcknowledgedRequest &acknowledged = acknowledged_requests_[acknowledged_item->request.dst];
                     acknowledged.request = acknowledged_item->request;
+                    // The reset is done: a follow-up command built on this request must not repeat it
+                    acknowledged.request.filter_reset = false;
                     acknowledged.time = now;
                     acknowledged.cmd20_fields = 0;
                     auto latest = latest_command20s_.find(acknowledged_item->request.dst);
@@ -1841,7 +1871,18 @@ namespace esphome
                 const std::string &address = pair.first;
                 const ProtocolRequest &request = pair.second;
 
-                if (!request.mode && !request.power && !request.target_temp && !request.fan_mode && !request.swing_mode)
+                const bool changes_state = request.mode || request.power || request.target_temp || request.fan_mode || request.swing_mode;
+                bool filter_reset = request.filter_reset && request.filter_reset.value();
+
+                // The reset travels in a control message that carries the whole state. Until the unit
+                // has reported its state there is nothing safe to send along with it.
+                if (filter_reset && last_command20s_.find(address) == last_command20s_.end())
+                {
+                    LOGW("Filter reset for %s dropped: the unit has not reported its state yet", address.c_str());
+                    filter_reset = false;
+                }
+
+                if (!changes_state && !filter_reset)
                     continue;
 
                 NonNasaRequestQueueItem *pending = nullptr;
@@ -1894,8 +1935,12 @@ namespace esphome
                 if (request.swing_mode)
                     req.wind_direction = swingmode_to_wind_direction(request.swing_mode.value());
 
+                if (filter_reset)
+                    req.filter_reset = true;
+
                 if (pending != nullptr)
                 {
+                    pending->state_from_unit = pending->state_from_unit && !changes_state;
                     // Replace the pending request with the merged state and (re)send it
                     pending->request = req;
                     pending->time = millis();
@@ -1911,6 +1956,7 @@ namespace esphome
                 reqItem.time_sent = 0;
                 reqItem.retry_count = 0;
                 reqItem.resend_count = 0;
+                reqItem.state_from_unit = filter_reset && !changes_state;
 
                 // Safety check the length of the queue (in case something is spamming control
                 // requests we don't want the queue to get too large).

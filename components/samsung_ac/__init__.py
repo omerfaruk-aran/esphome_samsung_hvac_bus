@@ -111,7 +111,9 @@ CONF_DEVICE_DEFROSTING = "defrosting"
 
 # Named binary sensors backed by a NASA message (NASA only)
 NASA_BINARY_SENSORS = {
-    CONF_DEVICE_FILTER_WARNING: 0x4027,  # NASA_FILTER_WARNING, cleared by filter_reset (0x4025)
+    # NASA_FILTER_WARNING, cleared by filter_reset (0x4025). Non-NASA publishes the filter bit of
+    # Cmd20 under the same number; filter_reset clears it there with a bit of the control message.
+    CONF_DEVICE_FILTER_WARNING: 0x4027,
     CONF_DEVICE_DEFROSTING: 0x402E,  # ENUM_IN_STATE_DEFROST_MODE
 }
 
@@ -298,11 +300,11 @@ def validate_device(config):
         if not re.fullmatch(r"20\.[0-9a-fA-F]{2}\.[0-9a-fA-F]{2}", config[CONF_DEVICE_ADDRESS]):
             raise cv.Invalid("display_light is only supported for NASA indoor devices (20.cc.aa)")
         config[CONF_DEVICE_ADDRESS] = config[CONF_DEVICE_ADDRESS].lower()
-    if CONF_DEVICE_FILTER_RESET in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
-        raise cv.Invalid("filter_reset is only supported for NASA devices")
     if CONF_DEVICE_SILENCE_MODE in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
         raise cv.Invalid("silence_mode is only supported for NASA devices")
     for key in NASA_BINARY_SENSORS:
+        if key == CONF_DEVICE_FILTER_WARNING:
+            continue  # Non-NASA indoor units report it in Cmd20
         if key in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
             raise cv.Invalid(f"{key} is only supported for NASA devices")
     return config
