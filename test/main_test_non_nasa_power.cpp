@@ -37,7 +37,184 @@ static void reset(uint32_t now)
 {
     non_nasa_power_source = NonNasaPowerSource::Auto;
     non_nasa_mains_voltage = 230.0f;
+    non_nasa_power_split = NonNasaPowerSplit::Off;
     esphome::test_millis_value = now;
+}
+
+// Messages of indoor units for the power split
+static string cmd20(uint8_t src, bool on)
+{
+    return frame(src, 0xc8, 0x20, {22 + 55, 21 + 55, 30 + 55, 0xf8, (uint8_t)(on ? 0x82 : 0x02), 0, 0, 30 + 55});
+}
+static string cmd40(uint8_t src, uint8_t capacity, uint8_t level)
+{
+    return frame(src, 0xc8, 0x40, {0x20, 0, 0, 0, 0x60, capacity, 0, (uint8_t)(0x40 | level)});
+}
+static string cmd23(uint8_t src, uint8_t rpm_tens) { return frame(src, 0xc8, 0x23, {0, 0, 0, rpm_tens, 0, 0, 0, 3}); }
+static string cmd2f(uint8_t src, uint16_t room, uint16_t pipe_in, uint16_t pipe_out) // 0.1 degrees
+{
+    return frame(src, 0xc8, 0x2f, {0, 0, (uint8_t)(room >> 8), (uint8_t)room, (uint8_t)(pipe_in >> 8), (uint8_t)pipe_in,
+                                   (uint8_t)(pipe_out >> 8), (uint8_t)pipe_out});
+}
+static string f1(uint8_t src, uint16_t a, uint16_t b, uint16_t c, uint16_t d)
+{
+    return frame(src, 0x00, 0xf1, {(uint8_t)(a >> 8), (uint8_t)a, (uint8_t)(b >> 8), (uint8_t)b, (uint8_t)(c >> 8), (uint8_t)c,
+                                   (uint8_t)(d >> 8), (uint8_t)d});
+}
+
+static float share(DebugTarget &target, const string &address)
+{
+    const string key = address + "/65520"; // 0xFFF0
+    assert(target.last_custom_sensor_values.count(key) == 1);
+    return target.last_custom_sensor_values[key];
+}
+
+// non_nasa_power_split divides the outdoor power (CmdA5: 1609 W) over the indoor units. The outdoor
+// address is one that no other test uses, so that their energy counters start at zero.
+static void test_power_split()
+{
+    cout << "test_power_split" << endl;
+    const float total = 1609.0f;
+    DebugTarget target;
+    reset(1000);
+
+    // Units 00 to 02 are on, 03 is off
+    for (uint8_t unit = 0; unit < 4; unit++)
+        test_process_data(cmd20(unit, unit != 3), target);
+
+    // Without the option nothing is published
+    test_process_data(a5(0xca), target);
+    assert(target.last_custom_sensor_values.count("00/65520") == 0);
+
+    // capacity: before every running unit has sent Cmd40 the power is divided evenly over them
+    non_nasa_power_split = NonNasaPowerSplit::Capacity;
+    // Opt-out must not collect hidden data that is only used by the opt-in feature.
+    test_process_data(a5(0xca), target);
+    assert(target.last_custom_sensor_values.count("00/65520") == 0);
+    for (uint8_t unit = 0; unit < 4; unit++)
+        test_process_data(cmd20(unit, unit != 3), target);
+    test_process_data(cmd40(0x00, 27, 7), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 3) && near(share(target, "02"), total / 3) && share(target, "03") == 0.0f);
+    // 27 at level 7 (all), 27 at level 5 (11/16), level 0 (nothing)
+    test_process_data(cmd40(0x01, 27, 5), target);
+    test_process_data(cmd40(0x02, 27, 0), target);
+    test_process_data(a5(0xca), target);
+    const float sum = 27.0f + 27.0f * 11 / 16;
+    assert(near(share(target, "00"), total * 27.0f / sum));
+    assert(near(share(target, "01"), total * (27.0f * 11 / 16) / sum));
+    assert(share(target, "02") == 0.0f && share(target, "03") == 0.0f);
+    assert(near(share(target, "00") + share(target, "01") + share(target, "02") + share(target, "03"), total));
+    // An undecoded request level must not be treated as a full-capacity demand.
+    test_process_data(cmd40(0x01, 27, 6), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 3) && near(share(target, "01"), total / 3));
+
+    // No unit asks for anything while the compressor runs on: evenly over the units that are on
+    test_process_data(cmd40(0x00, 27, 0), target);
+    test_process_data(cmd40(0x01, 27, 0), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "01"), total / 3) && share(target, "03") == 0.0f);
+
+    // valve: steps beyond the resting 80; valve D belongs to a unit that is off
+    non_nasa_power_split = NonNasaPowerSplit::Valve;
+    test_process_data(f1(0xca, 170, 260, 80, 480), target);
+    // A valve frame from another outdoor address must not change the selected source.
+    test_process_data(f1(0xc7, 480, 80, 80, 80), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 3) && near(share(target, "01"), total * 2 / 3));
+    assert(share(target, "02") == 0.0f && share(target, "03") == 0.0f);
+
+    // heat: coil against room, times fan speed. 00: 16 K at 850 rpm, 01: 10 K at 500 rpm, 02: fan stopped
+    non_nasa_power_split = NonNasaPowerSplit::Heat;
+    test_process_data(cmd2f(0x00, 220, 400, 360), target);
+    test_process_data(cmd23(0x00, 85), target);
+    test_process_data(cmd2f(0x01, 200, 300, 300), target);
+    test_process_data(cmd23(0x01, 50), target);
+    test_process_data(cmd2f(0x02, 210, 250, 250), target);
+    test_process_data(cmd23(0x02, 0), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total * 13600 / 18600) && near(share(target, "01"), total * 5000 / 18600));
+    assert(share(target, "02") == 0.0f);
+
+    // Cooling: the absolute temperature difference has the same scaling.
+    test_process_data(cmd2f(0x00, 220, 40, 80), target);
+    test_process_data(cmd2f(0x01, 200, 100, 100), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total * 13600 / 18600));
+    assert(near(share(target, "01"), total * 5000 / 18600));
+
+    // A partial Cmd2F with a missing pipe reading must not block the complete Cmd20 fallback.
+    esphome::test_millis_value += 61000;
+    test_process_data(cmd2f(0x00, 220, 0xfe0c, 80), target);
+    for (uint8_t unit = 0; unit < 4; unit++)
+        test_process_data(cmd20(unit, unit != 3), target);
+    test_process_data(cmd2f(0x01, 200, 100, 100), target);
+    test_process_data(cmd23(0x00, 85), target);
+    test_process_data(cmd23(0x01, 50), target);
+    test_process_data(cmd23(0x02, 0), target);
+    test_process_data(a5(0xca), target);
+    // Cmd20 has room 21, two pipes at 30, hence a 9 K difference at 850 rpm.
+    assert(near(share(target, "00"), total * 7650 / 12650));
+    assert(near(share(target, "01"), total * 5000 / 12650));
+
+    // Every unit off: the standby power is divided evenly over all
+    for (uint8_t unit = 0; unit < 4; unit++)
+        test_process_data(cmd20(unit, false), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 4) && near(share(target, "03"), total / 4));
+
+    // A second address that reports power is left out: the shares belong to one outdoor unit
+    target.last_custom_sensor_values.erase("00/65520");
+    test_process_data(a5(0xc7), target);
+    assert(target.last_custom_sensor_values.count("00/65520") == 0);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 4));
+
+    // A unit that fell silent for two minutes no longer takes part, and its share goes to zero
+    // so that an energy sensor on top of it stops counting
+    esphome::test_millis_value += 60000;
+    for (uint8_t unit = 0; unit < 3; unit++)
+        test_process_data(cmd20(unit, false), target);
+    test_process_data(a5(0xca), target);
+    esphome::test_millis_value += 61000;
+    // The indoor timeout is independent of the next outdoor report.
+    get_protocol("00")->protocol_update(&target);
+    assert(share(target, "03") == 0.0f);
+    for (uint8_t unit = 0; unit < 3; unit++)
+        test_process_data(cmd20(unit, false), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 3));
+    assert(share(target, "03") == 0.0f);
+
+    // The outdoor unit stops reporting its power: every share goes to zero
+    esphome::test_millis_value += 60000;
+    get_protocol("00")->protocol_update(&target);
+    assert(near(share(target, "00"), total / 3)); // not yet
+    esphome::test_millis_value += 61000;
+    get_protocol("00")->protocol_update(&target);
+    for (const char *unit : {"00", "01", "02", "03"})
+        assert(share(target, unit) == 0.0f);
+
+    // When it reports again the units that are still heard get their shares back
+    for (uint8_t unit = 0; unit < 2; unit++)
+        test_process_data(cmd20(unit, false), target);
+    test_process_data(a5(0xca), target);
+    assert(near(share(target, "00"), total / 2) && near(share(target, "01"), total / 2));
+    assert(share(target, "02") == 0.0f);
+
+    // Once the first outdoor power source has expired, a new source may take over.
+    // Its own valve frame must be used, never a fresh frame from the previous source.
+    non_nasa_power_split = NonNasaPowerSplit::Valve;
+    esphome::test_millis_value += 121000;
+    test_process_data(cmd20(0x00, true), target);
+    test_process_data(cmd20(0x01, true), target);
+    test_process_data(f1(0xca, 170, 260, 0, 0), target);
+    test_process_data(f1(0xc7, 260, 170, 0, 0), target);
+    test_process_data(a5(0xc7), target);
+    assert(near(share(target, "00"), total * 2 / 3));
+    assert(near(share(target, "01"), total / 3));
+    non_nasa_power_split = NonNasaPowerSplit::Off;
 }
 
 // Unit c8 sends CmdF3 only: current and DC link voltage are published, the power is the
@@ -166,6 +343,9 @@ static void test_8d_without_power()
         {0x01, 0x00, 0x00, 0x00, 0xee, 0x01, 0x70, 0x00},
         {0x82, 0x04, 0x00, 0x00, 0xf4, 0x00, 0xf0, 0x00},
         {0x22, 0x00, 0x00, 0x00, 0xd8, 0x00, 0xd2, 0x00},
+        // Synthetic fan-only state, off and on (#458; a real fan capture is still needed).
+        {0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+        {0x88, 0x04, 0x00, 0x00, 0xd8, 0x00, 0xd2, 0x00},
     };
     for (const auto &state : states)
     {
@@ -374,6 +554,7 @@ static void test_energy_counter_not_used()
 
 int main()
 {
+    test_power_split();
     test_f3_alone();
     test_a5_over_f3();
     test_8d_wins();

@@ -67,10 +67,16 @@ jobs:
         python-version: '3.12'
     - name: Install ESPHome
       run: pip install esphome
+    - name: Climate mode conversion tests
+      run: sh test/test_climate_conversions.sh
     - name: NASA tests
       run: sh test/test_nasa.sh
+    - name: NASA frame bounds tests
+      run: sh test/build_and_run.sh test/main_test_nasa_frame_bounds.cpp
     - name: NASA display tests
       run: sh test/build_and_run.sh test/main_test_nasa_display.cpp
+    - name: NASA diagnostics tests
+      run: sh test/build_and_run.sh test/main_test_nasa_diagnostics.cpp
     - name: Non-NASA queue tests
       run: sh test/test_non_nasa_queue.sh
     - name: Non-NASA error code tests

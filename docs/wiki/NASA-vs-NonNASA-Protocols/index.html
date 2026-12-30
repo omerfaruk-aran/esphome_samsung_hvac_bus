@@ -782,6 +782,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#power-per-indoor-unit-multi-split-an-estimate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Power per indoor unit (multi split, an estimate)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1238,7 +1249,7 @@
 <li>The <code>cmdf3</code> figure is not a measured power. Checked against a sub-meter on an AJ080RCJ4EG multi split and an AR12RXWXCWKX single split: the <code>f3</code> current is the mains current within 0.1 A from 2.7 to 11.4 A, and from 3 A up current times mains voltage is the real power within 3 %. At low load these units do not correct their power factor and only part of current times voltage is real power: about 0.72 at 2.2 A (eleven hours on one unit) and 0.80 at 2.3 A (another user's unit against a whole-house meter). The estimate uses 0.72 up to 2.2 A and a straight line from there to the full product at 2.8 A. Over a night at 2.2 A the plain product was 35 % above the unit's own energy counter, the corrected figure within 5 %. Other models may switch at another current: compare with a meter before you rely on it.</li>
 <li>Some single splits count their own energy: message <code>c5</code> byte 6 is the energy used since the unit was switched on, in steps of 0.1 kWh, the figure that the remote's Usage option shows (seen with AR12RXWXCWKNEU indoor units, where the display read 4.5 with the byte at 45, and reported for a second unit). With <code>non_nasa_energy_counter: true</code> (off by default, until more models have confirmed the counter; while it is off the log says once, at <code>INFO</code>, when a unit's counter is seen to rise, so you know the option may work for you), where a unit's counter is seen to rise, the energy sensor follows it: at each step it is set to the counter, and between two steps the power fills in, by no more than one step. The power sensor is not changed. A unit that sends <code>c5</code> all zero (the AJ080RCJ4EG multi split does) keeps the integrated power, as does every unit without the option. The counter covers the outdoor unit only and starts again at 0 when the unit is switched off; the energy sensor keeps its total. A step from 255 to 0 is taken as the one-byte counter running over and counted as a step. If <code>c5</code> stops for three minutes the integrated power counts alone again, and when it comes back the first step only marks the start, so nothing is counted twice. After a restart of the ESP the energy sensor starts at 0, as it does without the counter.</li>
 <li>Set <code>non_nasa_mains_voltage</code> to your usual mains voltage: the estimate scales with it (230 V reads 5 % low at 242 V).</li>
-<li>Some units (seen on single splits with AR12RXWXCWKNEU indoor units) send an <code>8d</code> that holds the indoor unit's state instead of power (byte 4 power and mode, bytes 7-8 room temperature), no <code>a5</code>, and no voltage in <code>f3</code>. <code>auto</code> recognises that <code>8d</code> and leaves it out, so such a unit reports from <code>f3</code>. If a unit shows power readings that make no sense, name the source with <code>non_nasa_power_source</code>.</li>
+<li>Some units (seen on single splits with AR12RXWXCWKNEU indoor units) send an <code>8d</code> that holds the indoor unit's state instead of power (byte 4 power and mode, bytes 7-8 room temperature), no <code>a5</code>, and no voltage in <code>f3</code>. <code>auto</code> recognises that <code>8d</code> and leaves it out, so such a unit reports from <code>f3</code>. The fan-only state bit (0x08) is also excluded from automatic power-source selection; see <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/458">#458</a>. If a unit shows power readings that make no sense, name the source with <code>non_nasa_power_source</code> (for example <code>cmdf3</code> on the affected single split).</li>
 </ul>
 <h3 id="nonnasa-filter-maintenance">NonNASA filter maintenance<a class="headerlink" href="#nonnasa-filter-maintenance" title="Permanent link">&para;</a></h3>
 <p>On supported indoor units, <code>filter_warning</code> reports the filter sign from <code>Cmd20</code> and <code>filter_reset</code> exposes a button to clear the filter counter. Add these to the existing indoor device entry:</p>
@@ -1253,6 +1264,81 @@
 <p>A filter reset is only sent after the unit has reported its state. The reset command carries the known power, mode, temperature, fan and swing settings and is acknowledged by the unit's <code>Cmd54</code> response. The reset has been tested while off and while in fan mode on an AR09NXWSAURNEU; clearing an active warning and resetting during heating/cooling still need model-specific confirmation. Clean the filter as required before resetting the counter. See <a href="../NonNASA-Protocol-Notes/">the protocol notes</a> for the message details.</p>
 <h3 id="inverter-voltage-on-nonnasa-units">Inverter voltage on NonNASA units<a class="headerlink" href="#inverter-voltage-on-nonnasa-units" title="Permanent link">&para;</a></h3>
 <p>The inverter voltage sensor reports DC-link voltage, not AC mains voltage. On models such as RC071DHXEA, <code>CmdF3</code> contains a small status value in the voltage field instead of a valid voltage; values below 100 V in that field are ignored, allowing the <code>CmdF4</code> fallback. <code>CmdF4</code> may report a much lower actual voltage when the inverter discharges in standby. This does not change the mains-voltage setting used to estimate power.</p>
+<h3 id="power-per-indoor-unit-multi-split-an-estimate">Power per indoor unit (multi split, an estimate)<a class="headerlink" href="#power-per-indoor-unit-multi-split-an-estimate" title="Permanent link">&para;</a></h3>
+<p><strong>Experimental, opt-in (disabled by default).</strong> No known NonNASA message carries the consumption of one indoor unit. <code>non_nasa_power_split</code> divides the reported power of the outdoor unit over the indoor units that are switched on and publishes each unit's estimated share in W as custom sensor <code>0xFFF0</code> of that unit. At each power update with fresh indoor states the shares add up to the reported outdoor power. The outdoor total is unchanged, and may itself be estimated (e.g. CmdF3). Do not use these room-level estimates as independent electricity measurements or add them to the outdoor total in Home Assistant's Energy dashboard. Three methods are available:</p>
+<table>
+<thead>
+<tr>
+<th><code>non_nasa_power_split</code></th>
+<th>Weight of an indoor unit</th>
+<th>From</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>capacity</code></td>
+<td>The capacity it asks of the outdoor unit</td>
+<td><code>40</code>: byte 9 times 16/16, 11/16 or 9/16 by the level in byte 11</td>
+</tr>
+<tr>
+<td><code>valve</code></td>
+<td>Steps its expansion valve is open beyond 80, its resting position</td>
+<td><code>f1</code>, valve A to D for address <code>00</code> to <code>03</code></td>
+</tr>
+<tr>
+<td><code>heat</code></td>
+<td>Coil temperature (mean of pipe in and pipe out) against room temperature, times fan speed</td>
+<td><code>2f</code> (or <code>20</code>), <code>23</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>While a unit that is on has not reported a fresh, supported weight (including unknown capacity levels), or no unit has a weight (the compressor runs on after the last unit is satisfied), the power is divided evenly over the units that are on. With every unit off, the standby power is divided evenly over all.</li>
+<li><code>valve</code> assumes that the pipes are connected in order (port A to the unit with address <code>00</code>, and so on). That was found on one system (AJ080RCJ4EG) by running one unit at a time; on another model or with pipes connected in another order it may not hold. Check it the same way before relying on <code>valve</code>: custom sensors <code>0xF104</code> to <code>0xF10A</code> show the four valves. An address above <code>03</code> has no valve here and makes the split even.</li>
+<li>A unit that has been silent for two minutes no longer takes part and its share is set to 0, even if the next power message has not arrived. The remaining shares are recalculated on the next power update. When the outdoor unit stops reporting its power for two minutes, every share is set to 0, so an integration sensor stops accumulating from the last known power. Energy during gaps is not a measurement.</li>
+<li>Supported topology: one outdoor unit per Non-NASA bus; the first address that reports power is selected until it times out. Valve weights must come from that same outdoor address. Multiple independent outdoor units on one bus are not supported for power allocation.</li>
+<li>For the energy per unit put an ESPHome <code>integration</code> sensor on the custom sensor (see <code>example.yaml</code>).</li>
+</ul>
+<p>One night of heating on an AJ080RCJ4EG with four AR09RXWXCWKNEU (12 h 23 min, 6.81 kWh by <code>a5</code>), replayed with each of the three; share of each unit in the energy the weights could assign:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Unit 1</th>
+<th>Unit 2</th>
+<th>Unit 3</th>
+<th>Unit 4</th>
+<th>Energy while no unit had a weight</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>capacity</code></td>
+<td>60 %</td>
+<td>10 %</td>
+<td>26 %</td>
+<td>3 %</td>
+<td>1.45 kWh</td>
+</tr>
+<tr>
+<td><code>valve</code></td>
+<td>62 %</td>
+<td>10 %</td>
+<td>25 %</td>
+<td>3 %</td>
+<td>0.44 kWh</td>
+</tr>
+<tr>
+<td><code>heat</code></td>
+<td>48 %</td>
+<td>6 %</td>
+<td>42 %</td>
+<td>4 %</td>
+<td>0.33 kWh</td>
+</tr>
+</tbody>
+</table>
+<p><code>capacity</code> and <code>valve</code> agree within 3 to 8 points in every hour, which is no independent confirmation: the outdoor unit sets the valves from the requests. <code>heat</code> moves 12 points from unit 1 to unit 3 and differs from <code>capacity</code> by 17 to 36 points in single hours. Which is nearest to the truth is not known: it would take a measurement per room (airflow and air temperature in and out). The three algorithms were replayed against logged heating data on this model and exercised by automated regression tests, not verified against independent room-level measurements. Live C++ firmware and cooling results from other Non-NASA installations are welcome.</p>
 
 
 

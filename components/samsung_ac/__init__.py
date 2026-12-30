@@ -103,6 +103,7 @@ CONF_DEVICE_CUSTOM = "custom_sensor"
 CONF_DEVICE_CUSTOM_MESSAGE = "message"
 CONF_DEVICE_CUSTOM_RAW_FILTERS = "raw_filters"
 CONF_DEVICE_CUSTOM_TYPE = "type"
+CONF_NASA_SERVICE_TELEMETRY = "nasa_service_telemetry"
 CONF_DEVICE_ERROR_CODE = "error_code"
 CONF_DEVICE_OUT_CONTROL_WATTMETER_ALL_UNIT_ACCUM = "outdoor_instantaneous_power"
 CONF_DEVICE_OUT_CONTROL_WATTMETER_1W_1MIN_SUM = "outdoor_cumulative_energy"
@@ -115,6 +116,13 @@ CONF_FLOW_CONTROL_TX_DELAY_MS = "flow_control_tx_delay_ms"
 CONF_DEVICE_FILTER_RESET = "filter_reset"
 CONF_DEVICE_FILTER_WARNING = "filter_warning"
 CONF_DEVICE_DEFROSTING = "defrosting"
+
+FIXED_NASA_SENSOR_MESSAGES = {
+    CONF_DEVICE_ERROR_CODE: 0x8235,
+    CONF_DEVICE_OUT_SENSOR_CT1: 0x8217,
+    CONF_DEVICE_OUT_SENSOR_VOLTAGE: 0x24FC,
+}
+
 
 # Named binary sensors backed by a NASA message (NASA only)
 NASA_BINARY_SENSORS = {
@@ -236,6 +244,21 @@ CUSTOM_SENSOR_SCHEMA = cv.Any(
     CUSTOM_NUMERIC_SENSOR_SCHEMA,
     CUSTOM_BINARY_SENSOR_SCHEMA,
 )
+
+NASA_SERVICE_TELEMETRY_SCHEMA = cv.typed_schema(
+    {
+        "sensor": sensor.sensor_schema(entity_category=ENTITY_CATEGORY_DIAGNOSTIC),
+        "binary": binary_sensor.binary_sensor_schema(),
+        "text": text_sensor.text_sensor_schema(entity_category=ENTITY_CATEGORY_DIAGNOSTIC),
+    }
+)
+
+
+def _service_telemetry_entry(config):
+    config = config.copy()
+    message = cv.hex_int(config.pop(CONF_DEVICE_CUSTOM_MESSAGE))
+    return {**NASA_SERVICE_TELEMETRY_SCHEMA(config), CONF_DEVICE_CUSTOM_MESSAGE: message}
+
 
 def custom_sensor_schema(
     message: int,
@@ -471,6 +494,7 @@ DEVICE_SCHEMA = cv.Schema(
         cv.Optional(CONF_DEVICE_CUSTOM, default=[]): cv.ensure_list(
             CUSTOM_SENSOR_SCHEMA
         ),
+        cv.Optional(CONF_NASA_SERVICE_TELEMETRY): cv.ensure_list(_service_telemetry_entry),
         # keep CUSTOM_SENSOR_KEYS in sync with these
         cv.Optional(CONF_DEVICE_WATER_TEMPERATURE): temperature_sensor_schema(0x4237),
         cv.Optional(CONF_DEVICE_ROOM_HUMIDITY): humidity_sensor_schema(0x4038),
@@ -545,6 +569,7 @@ CUSTOM_SENSOR_KEYS = [
 ]
 
 CONF_DEVICES = "devices"
+CONF_TELEMETRY = "telemetry"
 
 CONF_DEBUG_MQTT_HOST = "debug_mqtt_host"
 CONF_DEBUG_MQTT_PORT = "debug_mqtt_port"
@@ -553,9 +578,11 @@ CONF_DEBUG_MQTT_PASSWORD = "debug_mqtt_password"
 
 CONF_DEBUG_LOG_MESSAGES = "debug_log_messages"
 CONF_DEBUG_LOG_MESSAGES_RAW = "debug_log_messages_raw"
+CONF_DEBUG_LOG_DIAGNOSTICS = "debug_log_diagnostics"
 
 CONF_NON_NASA_KEEPALIVE = "non_nasa_keepalive"
 CONF_NON_NASA_POWER_SOURCE = "non_nasa_power_source"
+CONF_NON_NASA_POWER_SPLIT = "non_nasa_power_split"
 CONF_NON_NASA_MAINS_VOLTAGE = "non_nasa_mains_voltage"
 CONF_NON_NASA_ENERGY_COUNTER = "non_nasa_energy_counter"
 
@@ -565,6 +592,14 @@ NON_NASA_POWER_SOURCES = {
     "cmd8d": NonNasaPowerSource.Cmd8D,
     "cmda5": NonNasaPowerSource.CmdA5,
     "cmdf3": NonNasaPowerSource.CmdF3,
+}
+
+NonNasaPowerSplit = samsung_ac.enum("NonNasaPowerSplit", is_class=True)
+NON_NASA_POWER_SPLITS = {
+    "none": NonNasaPowerSplit.Off,
+    "capacity": NonNasaPowerSplit.Capacity,
+    "valve": NonNasaPowerSplit.Valve,
+    "heat": NonNasaPowerSplit.Heat,
 }
 
 CONF_DEBUG_LOG_UNDEFINED_MESSAGES = "debug_log_undefined_messages"
@@ -587,6 +622,170 @@ def validate_local_address_conflicts(config):
     return config
 
 
+def _service_telemetry_defaults(prefix, outdoor, configured_codes):
+    if outdoor:
+        readings = (
+            (0x8017, "Hot Gas Valve 1 Drive", "binary", None, None),
+            (0x8046, "Test Completed", "binary", None, None),
+            (0x8206, "High Pressure", "sensor", "kgf/cm²", None),
+            (0x8208, "Low Pressure", "sensor", "kgf/cm²", None),
+            (0x821C, "Liquid Line Temperature", "sensor", UNIT_CELSIUS, DEVICE_CLASS_TEMPERATURE),
+            *((0x8228 + channel, f"EEV {channel} Position", "sensor", None, None)
+              for channel in range(1, 6)),
+            (0x82F5, "Overload Detection", "text", None, None),
+        )
+    else:
+        readings = (
+            (0x4027, "Filter Warning", "binary", None, DEVICE_CLASS_PROBLEM),
+            (0x4028, "Thermal Demand", "binary", None, None),
+            (0x4076, "Selected Room Sensor", "text", None, None),
+            (0x4217, "EEV 1 Position", "sensor", None, None),
+            (0x4218, "EEV 2 Position", "sensor", None, None),
+            (0x461E, "Error History", "text", None, None),
+        )
+
+    entities = []
+    for message, label, kind, unit, device_class in readings:
+        if message in configured_codes:
+            continue
+        entity = {
+            "name": f"{prefix} {label}",
+            CONF_DEVICE_CUSTOM_MESSAGE: message,
+            CONF_DEVICE_CUSTOM_TYPE: kind,
+        }
+        if kind == "sensor":
+            entity.update(
+                accuracy_decimals=1 if unit is not None else 0,
+                state_class=STATE_CLASS_MEASUREMENT,
+                filters=[{"throttle": "10s"}],
+            )
+            if unit is not None:
+                entity[CONF_UNIT_OF_MEASUREMENT] = unit
+        if device_class is not None:
+            entity[CONF_DEVICE_CLASS] = device_class
+        if kind == "binary" and message != 0x4028:
+            entity["entity_category"] = ENTITY_CATEGORY_DIAGNOSTIC
+        if message == 0x4027:
+            entity["icon"] = "mdi:air-filter"
+        entities.append(entity)
+    return entities
+
+
+def _add_device_telemetry(device):
+    if not isinstance(device, dict):
+        return device
+    address = device.get(CONF_DEVICE_ADDRESS)
+    if not isinstance(address, str) or not re.fullmatch(
+        r"(10|20)\.[0-9a-fA-F]{2}\.[0-9a-fA-F]{2}", address
+    ):
+        return device
+
+    address = address.lower()
+    if "ff" in address.split(".")[1:]:
+        return device
+    outdoor = address.startswith("10.")
+    prefix = f"{'Outdoor' if outdoor else 'Indoor'} {address}"
+    device = {**device, CONF_DEVICE_ADDRESS: address}
+    custom = list(cv.ensure_list()(device.get(CONF_DEVICE_CUSTOM)))
+    configured_codes = {message for key, message in NASA_BINARY_SENSORS.items() if key in device}
+    configured_codes.update(message for key, message in FIXED_NASA_SENSOR_MESSAGES.items() if key in device)
+    # Explicit configurations take precedence; legacy fixed bindings are not changed here.
+    for entry in [*custom, *(device.get(key) for key in (*CUSTOM_SENSOR_KEYS, *FIXED_NASA_SENSOR_MESSAGES))]:
+        if isinstance(entry, dict) and CONF_DEVICE_CUSTOM_MESSAGE in entry:
+            try:
+                configured_codes.add(cv.hex_int(entry[CONF_DEVICE_CUSTOM_MESSAGE]) & 0xFFFF)
+            except cv.Invalid:
+                continue  # The normal schema reports invalid entries.
+
+    if outdoor:
+        numeric_sensors = (
+            (CONF_DEVICE_OUTDOOR_TEMPERATURE, "Temperature", 0x8204, ()),
+            (CONF_DEVICE_OUT_CONTROL_WATTMETER_ALL_UNIT_ACCUM, "Power", 0x8413, ()),
+            (
+                CONF_DEVICE_OUT_CONTROL_WATTMETER_1W_1MIN_SUM,
+                "Total Energy",
+                0x8414,
+                # Recover unsigned Wh from the signed callback before scaling to kWh.
+                ({"lambda": Lambda("return (x < 0.0f ? x + 4294967296.0 : x) / 1000.0;")},),
+            ),
+        )
+        if 0x8003 not in configured_codes:
+            device.setdefault(
+                CONF_DEVICE_OUT_OPERATION_HEATCOOL_TEXT,
+                {
+                    "name": f"{prefix} Mode",
+                    CONF_FILTERS: [
+                        {"lambda": Lambda(
+                            "static std::string previous;\n"
+                            "if (x == previous) return {};\n"
+                            "previous = x;\n"
+                            "return x;"
+                        )}
+                    ],
+                },
+            )
+        extra_sensors = (
+            (0x8238, "Compressor Frequency", "Hz"),
+            (0x823D, "Fan Speed", "rpm"),
+        )
+        for message, label, unit in extra_sensors:
+            if message not in configured_codes:
+                custom.append(
+                    {
+                        "name": f"{prefix} {label}",
+                        CONF_DEVICE_CUSTOM_MESSAGE: message,
+                        CONF_UNIT_OF_MEASUREMENT: unit,
+                        "accuracy_decimals": 0,
+                        "state_class": STATE_CLASS_MEASUREMENT,
+                        CONF_FILTERS: [{"throttle": "10s"}],
+                    }
+                )
+    else:
+        numeric_sensors = (
+            (CONF_DEVICE_INDOOR_EVA_IN_TEMPERATURE, "Evaporator Inlet", 0x4205, ()),
+            (CONF_DEVICE_INDOOR_EVA_OUT_TEMPERATURE, "Evaporator Outlet", 0x4206, ()),
+        )
+    for key, label, message, filters in numeric_sensors:
+        if message not in configured_codes:
+            device.setdefault(
+                key,
+                {
+                    "name": f"{prefix} {label}",
+                    CONF_FILTERS: [*filters, {"throttle": "10s"}],
+                },
+            )
+    device[CONF_DEVICE_CUSTOM] = custom
+    if entities := _service_telemetry_defaults(prefix, outdoor, configured_codes):
+        device[CONF_NASA_SERVICE_TELEMETRY] = entities
+    return device
+
+
+def _add_telemetry_defaults(config):
+    if not isinstance(config, dict) or CONF_DEVICES not in config:
+        return config
+    with cv.prepend_path([CONF_TELEMETRY]):
+        enabled = cv.boolean(config.get(CONF_TELEMETRY, False))
+    devices = cv.ensure_list()(config[CONF_DEVICES])
+    for index, device in enumerate(devices):
+        if isinstance(device, dict) and CONF_NASA_SERVICE_TELEMETRY in device:
+            with cv.prepend_path([CONF_DEVICES, index, CONF_NASA_SERVICE_TELEMETRY]):
+                raise cv.Invalid("Service telemetry is generated by telemetry: true")
+    if not enabled:
+        return config
+
+    addresses = [device.get(CONF_DEVICE_ADDRESS, "").lower()
+                 for device in devices if isinstance(device, dict) and isinstance(device.get(CONF_DEVICE_ADDRESS), str)]
+    for index, device in enumerate(devices):
+        if not isinstance(device, dict) or not isinstance(device.get(CONF_DEVICE_ADDRESS), str):
+            continue
+        address = device[CONF_DEVICE_ADDRESS].lower()
+        if re.fullmatch(r"(10|20)\.[0-9a-f]{2}\.[0-9a-f]{2}", address) and "ff" not in address.split(".")[1:] and addresses.count(address) > 1:
+            raise cv.Invalid("telemetry requires unique NASA device addresses", path=[CONF_DEVICES, index, CONF_DEVICE_ADDRESS])
+    return {
+        **config,
+        CONF_DEVICES: [_add_device_telemetry(device) for device in devices],
+    }
+
 CONFIG_SCHEMA = cv.All((
     cv.Schema(
         {
@@ -601,9 +800,14 @@ CONFIG_SCHEMA = cv.All((
             cv.Optional(CONF_DEBUG_MQTT_PASSWORD, default=""): cv.string,
             cv.Optional(CONF_DEBUG_LOG_MESSAGES, default=False): cv.boolean,
             cv.Optional(CONF_DEBUG_LOG_MESSAGES_RAW, default=False): cv.boolean,
+            cv.Optional(CONF_DEBUG_LOG_DIAGNOSTICS, default=False): cv.boolean,
+            cv.Optional(CONF_TELEMETRY, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_KEEPALIVE, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_POWER_SOURCE, default="auto"): cv.enum(
                 NON_NASA_POWER_SOURCES, lower=True
+            ),
+            cv.Optional(CONF_NON_NASA_POWER_SPLIT, default="none"): cv.enum(
+                NON_NASA_POWER_SPLITS, lower=True
             ),
             cv.Optional(CONF_NON_NASA_MAINS_VOLTAGE, default=230.0): cv.float_range(
                 min=80.0, max=280.0
@@ -621,6 +825,7 @@ CONFIG_SCHEMA = cv.All((
     .extend(uart.UART_DEVICE_SCHEMA)
     .extend(cv.polling_component_schema("30s"))
 ), validate_local_address_conflicts)
+CONFIG_SCHEMA = cv.All(_add_telemetry_defaults, CONFIG_SCHEMA)
 
 
 def validate_external_devices(config):
@@ -965,6 +1170,16 @@ async def to_code(config):
                     var_dev.add_custom_sensor(conf[CONF_DEVICE_CUSTOM_MESSAGE], sens)
                 )
 
+        service_bindings = {
+            "sensor": (sensor.new_sensor, var_dev.add_nasa_service_sensor),
+            "binary": (binary_sensor.new_binary_sensor, var_dev.add_nasa_service_binary_sensor),
+            "text": (text_sensor.new_text_sensor, var_dev.add_nasa_service_text_sensor),
+        }
+        for entry in device.get(CONF_NASA_SERVICE_TELEMETRY, []):
+            create_entity, bind = service_bindings[entry[CONF_DEVICE_CUSTOM_TYPE]]
+            entity = await create_entity(entry)
+            cg.add(bind(entry[CONF_DEVICE_CUSTOM_MESSAGE], entity))
+
         cg.add(var.register_device(var_dev))
 
     # If debug MQTT is enabled on ESP32, we need ESP-IDF's mqtt component.
@@ -1016,8 +1231,11 @@ async def to_code(config):
         CONF_LOCAL_DEVICE_ADDRESS: var.set_device_address,
         CONF_DEBUG_LOG_MESSAGES: var.set_debug_log_messages,
         CONF_DEBUG_LOG_MESSAGES_RAW: var.set_debug_log_messages_raw,
+        CONF_DEBUG_LOG_DIAGNOSTICS: var.set_debug_log_diagnostics,
+        CONF_TELEMETRY: var.set_nasa_service_telemetry_enabled,
         CONF_NON_NASA_KEEPALIVE: var.set_non_nasa_keepalive,
         CONF_NON_NASA_POWER_SOURCE: var.set_non_nasa_power_source,
+        CONF_NON_NASA_POWER_SPLIT: var.set_non_nasa_power_split,
         CONF_NON_NASA_MAINS_VOLTAGE: var.set_non_nasa_mains_voltage,
         CONF_NON_NASA_ENERGY_COUNTER: var.set_non_nasa_energy_counter,
         CONF_NON_NASA_TX_DELAY_MS: var.set_non_nasa_tx_delay_ms,

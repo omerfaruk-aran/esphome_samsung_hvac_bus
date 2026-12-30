@@ -26,6 +26,7 @@ namespace esphome
         bool non_nasa_keepalive = false;
         uint16_t non_nasa_tx_delay_ms = 0;
         NonNasaPowerSource non_nasa_power_source = NonNasaPowerSource::Auto;
+        NonNasaPowerSplit non_nasa_power_split = NonNasaPowerSplit::Off;
         float non_nasa_mains_voltage = 230.0f;
         bool non_nasa_energy_counter = false;
 

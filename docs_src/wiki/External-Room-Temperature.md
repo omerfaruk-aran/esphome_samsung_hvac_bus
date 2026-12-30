@@ -1,6 +1,6 @@
 # External room temperature (NASA, experimental)
 
-**Supervised experiments only. One community heating pilot of the preceding revision has passed; the current revision has not been hardware tested.**
+**Supervised experiments only. One community heating installation has passed a re-test of revision `032e0b0`, including physical release in three cases. The synchronized revision still needs device validation; production use remains blocked.**
 This optional feature sends an external Celsius measurement to one NASA F1/F2 indoor
 unit. It is disabled by default, including after every ESP restart. It does not
 change the climate entity's setpoint, temperature offset, display-light switch, or
@@ -13,6 +13,10 @@ Home Assistant, rebooting ESPHome, or a sensor fault cannot by itself prove
 that the unit has returned to its physical sensor. On 2026-12-28 a community
 tester demonstrated `0x7FFF` release on one multi-split NASA installation in
 heating and idle. On 2026-12-29 [Lukas tested the draft](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8200881447) on an AJ052TXJ3KG/EU system in heating: 32/32 writes received a correlated Response, 30/30 completed reported matches, and manual release returned to the internal reading. Off/fan release received a Response but physical restoration could not be distinguished. This is one installation; unattended/production use remains blocked.
+On 2026-12-30 [Lukas re-tested `032e0b0`](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222387485) on the same AJ052TXJ3KG/EU heating installation using a direct on-change Home Assistant sensor: 32/32 correlated Responses (29 normal writes and three releases), 28/28 completed exact `0x4204` matches, median 162 s to match. All three releases (manual disable, indoor power off and switching to fan mode) returned to the independently distinguishable internal-sensor reading and reported `response_received_unverified`. That status intentionally remains unverified for other models. No cooling or single-split validation follows from this test.
+
+[Andreas reported](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222905249) that `0x4204` is often approximately 3 K lower than `0x4203` on two units, including while off, with changes near the setpoint during demand transitions. Installer compensation is a plausible hypothesis, not confirmed. Keep the mandatory report-match gate; do not compensate by changing the value sent or by blindly adding a verification offset. More traces across heating cycles and cooling are needed.
+
 Do not configure automations to enable this switch or re-enable it after faults.
 
 See [Internal sensor restoration investigation](External-Temperature-Recovery.md)
@@ -133,6 +137,8 @@ manual enable** is required before the first write. The HA integration can deliv
 a cached snapshot on reconnect, and neither ESPHome nor this protocol proves the
 age of the physical measurement behind that snapshot. Do not use an HA helper or
 template that periodically republishes cached temperatures as a freshness source.
+With a direct Home Assistant source that only publishes on change, the first write may wait until the next genuine change after manual enable (15 minutes in one re-test; subsequent re-arms took about two minutes). This is intentional; there is no cached-value shortcut. The indoor unit remains on its prior sensor reference during the wait; verify its actual state independently before enabling. Source update gaps of up to 89 minutes were reported on that installation. A longer `max_age` does not bypass the requirement for a fresh event after enable and increases stale-value exposure.
+
 If the real sensor does not publish unchanged readings, this feature will expire
 them; arrange genuine periodic measurement reports or keep it disabled. For a supervised event-driven source you may explicitly increase `max_age` (up to 2 h), but that prolongs the interval during which a failed source can leave a stale temperature active. Prefer the shortest interval supported by genuine source reports and never republish a cached value to fake freshness. A longer source age does not relax the independent indoor power/mode deadline.
 
@@ -213,7 +219,7 @@ remain in place.
 
 When opted in, the status diagnostic appends `release=pending`,
 `release=sent_unverified`, `release=response_received_unverified`,
-`release=no_response_unverified`, `release=nack_unverified`, or a blocked/timeout/rejected unverified result. A release Response must match the target, destination, packet number and `0x4203` within the response timeout; the payload can contain the previous temperature. No automatic retries occur and a new session cannot start during the response window.
+`release=no_response_unverified`, `release=nack_unverified`, or a blocked/timeout/rejected unverified result. A release Response must match the target, destination, packet number and `0x4203` within the response timeout; the payload can contain the previous temperature. No automatic retries occur and a new session cannot start during the response window. In the same installation, a separate queued YAML sender had 2 missing Responses out of 386 writes (0.5%); another sender may start a transmission after our queue has found silence. A release without a Response remains unverified. Do not assume the indoor sensor has recovered or automatically resend the release; independent recovery is required. A guarded, bounded retransmission remains a possible future improvement after model-specific evidence and collision/recovery tests.
 Even a received ACK or normal temperature report does not prove the selected
 sensor. Verify independent room measurements and actual control response in
 each operating mode before considering the model supported. Cached HA values

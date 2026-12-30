@@ -68,12 +68,12 @@ namespace esphome
       };
     }
 
-    optional<climate::ClimateMode> mode_to_climatemode(Mode mode)
+    optional<climate::ClimateMode> mode_to_climatemode(Mode mode, bool map_auto_to_heat_cool)
     {
       switch (mode)
       {
       case Mode::Auto:
-        return climate::ClimateMode::CLIMATE_MODE_HEAT_COOL;
+        return map_auto_to_heat_cool ? climate::ClimateMode::CLIMATE_MODE_HEAT_COOL : climate::ClimateMode::CLIMATE_MODE_AUTO;
       case Mode::Cool:
         return climate::ClimateMode::CLIMATE_MODE_COOL;
       case Mode::Dry:
@@ -99,6 +99,7 @@ namespace esphome
         return Mode::Fan;
       case climate::ClimateMode::CLIMATE_MODE_DRY:
         return Mode::Dry;
+      case climate::ClimateMode::CLIMATE_MODE_AUTO:
       case climate::ClimateMode::CLIMATE_MODE_HEAT_COOL:
         return Mode::Auto;
       default:

@@ -1,7 +1,7 @@
 # Internal sensor restoration after external temperature injection
 
 Investigation dates: 2026-11-04 through 2026-12-30. Scope: PR #406, NASA F1/F2 sender.
-**One community hardware pilot of the previous revision passed in heating only; the current revision has not been tested on live hardware.**
+**One community installation has re-tested revision `032e0b0` successfully in heating, including three independently distinguishable physical releases. The synchronized revision has not been tested on live hardware.**
 
 ## Decision — updated 2026-12-30
 
@@ -32,7 +32,7 @@ that the physical NTC was restored. A correlated `Response` containing `0x4203` 
 
 Keep PR #406 in draft. Unattended/production operation remains blocked; a
 crashed/unpowered ESP cannot send a release. Before any hardware test, establish
-an independent manufacturer-appropriate stop/recovery procedure. [The preceding draft revision was tested by Lukas](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8200881447): 32/32 correlated writes in heating, manual release returned to the internal reading, and off/fan responses were received without conclusive physical restoration. The new response-status and timing changes still need supervised hardware validation.
+an independent manufacturer-appropriate stop/recovery procedure. [The preceding draft revision was tested by Lukas](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8200881447): 32/32 correlated writes in heating, manual release returned to the internal reading, and off/fan responses were received without conclusive physical restoration. [The next revision was re-tested](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222387485) in heating on the same installation: 29 normal writes and 3 releases received correlated Responses (32/32), 28 completed normal reports matched, and all three releases (manual disable, power off, fan mode) restored the separately visible internal reading. These are reported results on one system, not a universal guarantee; cooling, other firmware and the synchronized draft remain unverified. Two of 386 writes on a separate queued sender had no Response due to possible bus collisions. A lost one-shot release remains unverified and the independent recovery procedure must be used. [Another tester reports a roughly 3 K difference](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8222905249) between 0x4203 and 0x4204, with changes during thermostat transitions; a verified per-device offset cannot be inferred yet.
 
 ## Three different outcomes
 

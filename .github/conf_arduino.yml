@@ -29,6 +29,8 @@ sensor:
     update_interval: 45s
 
 samsung_ac:  
+  debug_log_diagnostics: true
+  telemetry: true
   debug_log_messages: false
   debug_log_messages_raw: false
 
@@ -70,3 +72,5 @@ samsung_ac:
       name: Test1_display_light
       state_valid:
         name: Test1_display_light_state_valid
+
+  - address: "10.00.00"

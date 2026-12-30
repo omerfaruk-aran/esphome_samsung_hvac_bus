@@ -538,8 +538,27 @@ static void test_wired_sleep_quick_transitions()
     assert(queued_value(packet, MessageNumber::ENUM_in_alt_mode) == 2);
 }
 
+static void test_expired_display_only_consumes_display_responses()
+{
+    NasaProtocol protocol;
+    DisplayTarget target;
+    protocol.enable_display_light("20.00.02");
+    protocol.protocol_update(&target);
+    auto display = reply(target.last_packet(), DataType::Response, 1);
+    target.now = 2000;
+    auto unrelated = display;
+    unrelated.messages.clear();
+    unrelated.messages.emplace_back(MessageNumber::VAR_in_temp_room_f);
+    unrelated.messages[0].value = 234;
+    assert(!protocol.process_display_packet(&target, unrelated));
+    assert(protocol.process_display_packet(&target, display));
+    assert(target.confirmed() == 0);
+    assert(target.all_publish_data.size() == 1);
+}
+
 int main()
 {
+    test_expired_display_only_consumes_display_responses();
     test_configurable_device_address();
     test_encoding();
     test_reads();
