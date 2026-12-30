@@ -9,6 +9,7 @@ namespace samsung_ac
 {
     static const char *const EXTERNAL_TEMP_TAG = "samsung_ac.external_temp";
     static constexpr uint32_t QUEUE_TIMEOUT = 5000;
+    static constexpr uint32_t OPERATING_STATE_TIMEOUT = 300000;
     static constexpr int16_t RELEASE_VALUE = 0x7FFF;
 
     ExternalRoomTemperature::ExternalRoomTemperature(MessageTarget *target, std::string address, std::string source)
@@ -51,8 +52,9 @@ namespace samsung_ac
         begun_ = true;
         const auto &o = options;
         config_valid_ = valid_address(address_, 0x20) && valid_address(source_, 0x50) &&
+            Address::get_my_address().to_string() == "80.ff.00" &&
             o.update_interval >= 30000 && o.update_interval <= 300000 &&
-            o.max_age >= o.update_interval && o.max_age <= 600000 &&
+            o.max_age >= o.update_interval && o.max_age <= 7200000 &&
             o.observe_for >= 30000 && o.observe_for <= 300000 &&
             o.response_timeout >= 1000 && o.response_timeout <= 10000 &&
             o.verification_timeout >= 45000 && o.verification_timeout <= 300000 &&
@@ -67,6 +69,8 @@ namespace samsung_ac
         address_ = Address::parse(address_).to_string();
         source_ = Address::parse(source_).to_string();
         if (options.release_on_stop) state_.release_status = "not_attempted";
+        if (o.max_age > 600000)
+            ESP_LOGW(EXTERNAL_TEMP_TAG, "device=%s max_age exceeds 10 minutes; a lost source can leave a stale value active longer. Genuine source events are required.", address_.c_str());
         ESP_LOGI(EXTERNAL_TEMP_TAG, "device=%s event=start enabled=0 source=%s fallback=unverified supervised_only=1",
                  address_.c_str(), source_.c_str());
         notify();
@@ -164,8 +168,8 @@ namespace samsung_ac
         if (!state_.power.has_value() || state_.mode == Mode::Unknown) return "operating_state_unknown";
         if (!state_.power.value()) return "unit_off";
         if (state_.mode != Mode::Cool && state_.mode != Mode::Heat) return "unsupported_mode";
-        if (target_->get_miliseconds() - mode_at_ > options.max_age ||
-            target_->get_miliseconds() - power_at_ > options.max_age) return "operating_state_stale";
+        if (target_->get_miliseconds() - mode_at_ > OPERATING_STATE_TIMEOUT ||
+            target_->get_miliseconds() - power_at_ > OPERATING_STATE_TIMEOUT) return "operating_state_stale";
         return nullptr;
     }
 
@@ -183,7 +187,7 @@ namespace samsung_ac
         }
         if (state_.enabled)
             return true;
-        if (release_pending_)
+        if (release_pending_ || release_awaiting_response_)
             return false; // Never let a new write race the pending release.
         if (const char *reason = unsafe_reason())
         {
@@ -225,6 +229,11 @@ namespace samsung_ac
         }
         if (!state_.enabled)
         {
+            if (release_awaiting_response_ && now - release_sent_at_ >= options.response_timeout)
+            {
+                release_awaiting_response_ = false;
+                finish_release("no_response_unverified");
+            }
             service_release();
             return;
         }
@@ -388,6 +397,7 @@ namespace samsung_ac
                 if (!release_pending_ || ticket != release_generation_)
                     return;
                 release_sent_ = true;
+                release_awaiting_response_ = true;
                 release_sent_at_ = target_->get_miliseconds();
                 // TX, ACK or a normal report cannot establish physical sensor restoration.
                 finish_release("sent_unverified");
@@ -472,6 +482,31 @@ namespace samsung_ac
         {
             auto copy = packet;
             ESP_LOGVV(EXTERNAL_TEMP_TAG, "device=%s RX_validated=%s", address_.c_str(), bytes_to_hex(copy.encode()).c_str());
+        }
+        // A release Response can echo the previous external value, not the marker.
+        // Correlate only the target, destination, packet number, 0x4203 field and deadline.
+        // A Response is evidence of delivery, never proof of physical sensor restoration.
+        if (release_awaiting_response_ && !state_.enabled && dest == source_ &&
+            packet.command.packetNumber == release_packet_number_)
+        {
+            if (now - release_sent_at_ >= options.response_timeout)
+            {
+                release_awaiting_response_ = false;
+                finish_release("no_response_unverified");
+            }
+            else if (type == DataType::Nack)
+            {
+                release_awaiting_response_ = false;
+                finish_release("nack_unverified");
+            }
+            else if (type == DataType::Response &&
+                     std::any_of(packet.messages.begin(), packet.messages.end(), [](const MessageSet &m) {
+                         return m.messageNumber == MessageNumber::VAR_in_temp_external_f && m.type == MessageSetType::Variable;
+                     }))
+            {
+                release_awaiting_response_ = false;
+                finish_release("response_received_unverified");
+            }
         }
         const bool correlated = state_.enabled && dest == source_ && packet.command.packetNumber == packet_number_ &&
             (state_.phase == ExternalTemperaturePhase::AwaitEcho || state_.phase == ExternalTemperaturePhase::AwaitReport);

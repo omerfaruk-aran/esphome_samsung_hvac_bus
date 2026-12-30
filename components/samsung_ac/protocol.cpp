@@ -27,6 +27,7 @@ namespace esphome
         uint16_t non_nasa_tx_delay_ms = 0;
         NonNasaPowerSource non_nasa_power_source = NonNasaPowerSource::Auto;
         float non_nasa_mains_voltage = 230.0f;
+        bool non_nasa_energy_counter = false;
 
         ProtocolProcessing protocol_processing = ProtocolProcessing::Auto;
 

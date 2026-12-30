@@ -247,7 +247,9 @@ static void heating_does_not_follow()
     f.send();
     f.echo();
     f.report(260);
-    f.target.now += 90000;
+    f.target.now += f.model.options.verification_timeout;
+    f.model.receive_sample(20);
+    f.status(f.model.state().mode);
     f.model.update();
     f.reason("reported_temperature_not_following");
     assert(f.target.sent.size() == 1); // No speculative sensor-selection/fallback writes.
@@ -258,7 +260,9 @@ static void late_report()
     Fixture f;
     f.send();
     f.echo();
-    f.target.now += 90000;
+    f.target.now += f.model.options.verification_timeout;
+    f.model.receive_sample(20);
+    f.status(f.model.state().mode);
     f.report();
     f.reason("reported_temperature_not_following");
 }
@@ -354,7 +358,7 @@ static void bus_and_operation_gates()
         unsupported.reason("unsupported_mode");
     }
     Fixture unknown;
-    unknown.target.now += 120001;
+    unknown.target.now += 300001;
     unknown.model.receive_sample(20);
     assert(!unknown.model.enable(true));
     unknown.reason("operating_state_stale");
@@ -584,6 +588,78 @@ static void opt_in_release_on_stop()
     assert(f.target.pending.empty() && f.target.sent.size() == 2);
 }
 
+static void delayed_report_and_separate_operating_freshness()
+{
+    Fixture f(0, Mode::Heat);
+    f.send();
+    f.echo();
+    f.target.now += 162000;
+    f.model.receive_sample(20);
+    f.status(Mode::Heat);
+    f.report();
+    assert(f.model.state().phase == ExternalTemperaturePhase::Following);
+    Fixture long_age;
+    long_age.model.options.max_age = 7200000;
+    long_age.target.now += 300001;
+    assert(!long_age.model.enable(true));
+    long_age.reason("operating_state_stale");
+}
+
+static void experimental_sender_rejects_custom_local_identity()
+{
+    auto previous = Address::get_my_address();
+    Address::set_my_address(Address::parse("62.00.ff"));
+    ExternalTarget target;
+    ExternalRoomTemperature model(&target, "20.00.01", "50.00.00");
+    model.begin();
+    assert(!model.enable(true));
+    assert(string(model.state().reason) == "invalid_configuration");
+    assert(target.pending.empty() && target.sent.empty());
+    Address::set_my_address(previous);
+}
+
+static void release_response_correlation()
+{
+    for (int variant = 0; variant < 3; ++variant)
+    {
+        Fixture f(0, Mode::Heat, true);
+        f.send(21.3f);
+        f.model.enable(false);
+        f.model.update();
+        f.target.deliver();
+        assert(!f.model.enable(true));
+        auto response = f.response();
+        response.messages[0].value = 213; // the unit echoes its previous value, not 0x7FFF
+        auto wrong = response;
+        wrong.command.packetNumber++;
+        observe(f.model, wrong);
+        wrong = response;
+        wrong.sa = Address::parse("20.00.02");
+        observe(f.model, wrong);
+        wrong = response;
+        wrong.da = Address::parse("50.00.01");
+        observe(f.model, wrong);
+        wrong = response;
+        wrong.messages[0].messageNumber = MessageNumber::VAR_in_temp_room_f;
+        observe(f.model, wrong);
+        observe(f.model, f.response(DataType::Ack));
+        assert(string(f.model.state().release_status) == "sent_unverified");
+        if (variant == 0)
+            observe(f.model, response);
+        else if (variant == 1)
+            observe(f.model, f.response(DataType::Nack));
+        else
+        {
+            f.target.now += f.model.options.response_timeout;
+            f.model.update();
+            observe(f.model, response);
+        }
+        assert(string(f.model.state().release_status) == (variant == 0 ? "response_received_unverified" : variant == 1 ? "nack_unverified" : "no_response_unverified"));
+        assert(!f.model.state().enabled && !f.model.state().reported_match);
+        assert(f.target.sent.size() == 2 && f.target.pending.empty());
+    }
+}
+
 static void release_on_stale_and_invalid()
 {
     for (bool stale : {true, false})
@@ -698,6 +774,9 @@ int main()
         {"invalidation/no release packet", invalidation_before_delivery_has_no_release_packet},
         {"opt-in release wire and unverified state", opt_in_release_on_stop},
         {"stale and invalid data release", release_on_stale_and_invalid},
+        {"delayed report and independent operating freshness", delayed_report_and_separate_operating_freshness},
+        {"release response correlation and timeout", release_response_correlation},
+        {"custom local identity rejected", experimental_sender_rejects_custom_local_identity},
         {"release guards and no boot reset", release_guards_and_reboot},
         {"multiple units/decoder integration", multi_device_and_decoder},
     };

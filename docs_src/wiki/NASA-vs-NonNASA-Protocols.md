@@ -62,5 +62,27 @@ NonNASA outdoor units report their power in different messages, and some do not 
 
 - With `auto` the first of `cmd8d`, `cmda5`, `cmdf3` that the unit sends is used. If that message stops for 3 minutes, the next one takes over; energy keeps counting on the same counter, so nothing is counted twice.
 - The `cmdf3` figure is not a measured power. Checked against a sub-meter on an AJ080RCJ4EG multi split and an AR12RXWXCWKX single split: the `f3` current is the mains current within 0.1 A from 2.7 to 11.4 A, and from 3 A up current times mains voltage is the real power within 3 %. At low load these units do not correct their power factor and only part of current times voltage is real power: about 0.72 at 2.2 A (eleven hours on one unit) and 0.80 at 2.3 A (another user's unit against a whole-house meter). The estimate uses 0.72 up to 2.2 A and a straight line from there to the full product at 2.8 A. Over a night at 2.2 A the plain product was 35 % above the unit's own energy counter, the corrected figure within 5 %. Other models may switch at another current: compare with a meter before you rely on it.
+- Some single splits count their own energy: message `c5` byte 6 is the energy used since the unit was switched on, in steps of 0.1 kWh, the figure that the remote's Usage option shows (seen with AR12RXWXCWKNEU indoor units, where the display read 4.5 with the byte at 45, and reported for a second unit). With `non_nasa_energy_counter: true` (off by default, until more models have confirmed the counter; while it is off the log says once, at `INFO`, when a unit's counter is seen to rise, so you know the option may work for you), where a unit's counter is seen to rise, the energy sensor follows it: at each step it is set to the counter, and between two steps the power fills in, by no more than one step. The power sensor is not changed. A unit that sends `c5` all zero (the AJ080RCJ4EG multi split does) keeps the integrated power, as does every unit without the option. The counter covers the outdoor unit only and starts again at 0 when the unit is switched off; the energy sensor keeps its total. A step from 255 to 0 is taken as the one-byte counter running over and counted as a step. If `c5` stops for three minutes the integrated power counts alone again, and when it comes back the first step only marks the start, so nothing is counted twice. After a restart of the ESP the energy sensor starts at 0, as it does without the counter.
 - Set `non_nasa_mains_voltage` to your usual mains voltage: the estimate scales with it (230 V reads 5 % low at 242 V).
 - Some units (seen on single splits with AR12RXWXCWKNEU indoor units) send an `8d` that holds the indoor unit's state instead of power (byte 4 power and mode, bytes 7-8 room temperature), no `a5`, and no voltage in `f3`. `auto` recognises that `8d` and leaves it out, so such a unit reports from `f3`. If a unit shows power readings that make no sense, name the source with `non_nasa_power_source`.
+
+
+### NonNASA filter maintenance
+
+On supported indoor units, `filter_warning` reports the filter sign from `Cmd20` and `filter_reset` exposes a button to clear the filter counter. Add these to the existing indoor device entry:
+
+```yaml
+samsung_ac:
+  devices:
+    - address: "00"
+      filter_warning:
+        name: "Filter warning"
+      filter_reset:
+        name: "Reset filter"
+```
+
+A filter reset is only sent after the unit has reported its state. The reset command carries the known power, mode, temperature, fan and swing settings and is acknowledged by the unit's `Cmd54` response. The reset has been tested while off and while in fan mode on an AR09NXWSAURNEU; clearing an active warning and resetting during heating/cooling still need model-specific confirmation. Clean the filter as required before resetting the counter. See [the protocol notes](NonNASA-Protocol-Notes.md) for the message details.
+
+### Inverter voltage on NonNASA units
+
+The inverter voltage sensor reports DC-link voltage, not AC mains voltage. On models such as RC071DHXEA, `CmdF3` contains a small status value in the voltage field instead of a valid voltage; values below 100 V in that field are ignored, allowing the `CmdF4` fallback. `CmdF4` may report a much lower actual voltage when the inverter discharges in standby. This does not change the mains-voltage setting used to estimate power.

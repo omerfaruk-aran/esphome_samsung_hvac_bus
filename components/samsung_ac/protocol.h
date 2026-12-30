@@ -24,6 +24,8 @@ namespace esphome
         extern NonNasaPowerSource non_nasa_power_source;
         // Mains voltage for the power estimate from the CmdF3 current
         extern float non_nasa_mains_voltage;
+        // Let the energy follow the unit's own counter (CmdC5) where the unit has one
+        extern bool non_nasa_energy_counter;
 
         enum class DecodeResultType
         {

@@ -33,6 +33,12 @@ class ExternalSchemaTest(unittest.TestCase):
         self.assertEqual(e["update_interval"].total_milliseconds, 45000)
         self.assertEqual(e["max_age"].total_milliseconds, 120000)
         self.assertFalse(e["experimental_release_on_stop"])
+        self.assertEqual(e["verification_timeout"].total_milliseconds, 300000)
+
+    def test_explicit_long_event_age(self):
+        conf = self.config()
+        conf["external_room_temperature"]["max_age"] = "2h"
+        self.assertEqual(C.DEVICE_SCHEMA(conf)["external_room_temperature"]["max_age"].total_milliseconds, 7200000)
 
     def test_release_requires_opt_in(self):
         conf = self.config()
@@ -67,7 +73,7 @@ class ExternalSchemaTest(unittest.TestCase):
     def test_timing_and_numeric_bounds(self):
         for key, value in (("update_interval", "1s"), ("update_interval", "301s"),
                            ("response_timeout", "11s"), ("verification_timeout", "44s"),
-                           ("observe_for", "29s"), ("max_age", "601s"), ("max_age", "30s"),
+                           ("observe_for", "29s"), ("max_age", "7201s"), ("max_age", "30s"),
                            ("minimum", 40), ("maximum", 61), ("max_step", 21), ("tolerance", 0),
                            ("minimum", float("nan")), ("tolerance", float("inf"))):
             conf = self.config()
@@ -98,6 +104,11 @@ class ExternalSchemaTest(unittest.TestCase):
             conf["external_room_temperature"][key] = True
             with self.subTest(key=key), self.assertRaises(cv.Invalid):
                 C.DEVICE_SCHEMA(conf)
+
+    def test_custom_controller_address_rejected_with_experimental_sender(self):
+        for address in ("62.00.ff", "50.00.00", "80.ff.01"):
+            with self.subTest(address=address), self.assertRaisesRegex(cv.Invalid, "default device_address"):
+                C.CONFIG_SCHEMA({"devices": [self.config()], "device_address": address})
 
     def test_cross_device_feedback_and_duplicate_target(self):
         first = C.DEVICE_SCHEMA(self.config())
@@ -137,7 +148,7 @@ class ExternalDocumentationTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         generated = (scratch / (name + "-build") / "src/main.cpp").read_text(encoding="utf-8")
         self.assertIn('"20.00.01", "50.00.00"', generated)
-        self.assertIn("->set_timing(45000, 120000, 60000, 5000, 90000)", generated)
+        self.assertIn("->set_timing(45000, 120000, 60000, 5000, 300000)", generated)
         self.assertIn("->set_release_on_stop(" + ("true" if release else "false") + ")", generated)
         self.assertNotIn('"20.00.02", "50.', generated)
         self.assertNotIn('"20.00.00", "50.', generated)

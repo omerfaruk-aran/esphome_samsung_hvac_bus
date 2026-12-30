@@ -1,9 +1,9 @@
 # Internal sensor restoration after external temperature injection
 
-Investigation dates: 2026-11-04 and 2026-12-28. Scope: PR #406, NASA F1/F2 sender.
-**HARDWARE INJECTION AND NTC RESTORATION NOT TESTED by this implementation.**
+Investigation dates: 2026-11-04 through 2026-12-30. Scope: PR #406, NASA F1/F2 sender.
+**One community hardware pilot of the previous revision passed in heating only; the current revision has not been tested on live hardware.**
 
-## Decision — updated 2026-12-28
+## Decision — updated 2026-12-30
 
 The November finding below remains historical: no manufacturer-documented,
 model-independent release was identified then. New community evidence changes the
@@ -18,8 +18,7 @@ Earlier [tests from the same reporter](https://github.com/omerfaruk-aran/esphome
 showed that `0x8000` and `0xFFFF` instead became invalid physical-temperature
 references. Never send them as release markers. Heating tests and idle tests on
 one multi-split system cannot establish cooling, single-split, EHS or other
-firmware behavior. Raw request/response traces and the new watchdog test are
-still requested.
+firmware behavior. Cooling and watchdog observations with the separate YAML sender have since been supplied in #338. They do not establish physical recovery on other models.
 
 The draft now supports a **default-OFF, explicit supervised-pilot-only**
 `experimental_release_on_stop` option. After an actual measurement write in
@@ -29,12 +28,11 @@ controller conflict, unavailable bus, expiry or queue rejection blocks the
 attempt. An unsent measurement never triggers release. There is no boot-time
 release, retry, automatic rearm or power-cycle behavior. The status
 `sent_unverified` means only that the release frame was transmitted, not
-that the physical NTC was restored.
+that the physical NTC was restored. A correlated `Response` containing `0x4203` within the configured timeout changes the status to `response_received_unverified` even if it echoes the previous external value, as observed by Lukas. Missing or negative responses give `no_response_unverified` or `nack_unverified`; none trigger automatic retries.
 
 Keep PR #406 in draft. Unattended/production operation remains blocked; a
 crashed/unpowered ESP cannot send a release. Before any hardware test, establish
-an independent manufacturer-appropriate stop/recovery procedure. No live unit
-has been tested with this implementation.
+an independent manufacturer-appropriate stop/recovery procedure. [The preceding draft revision was tested by Lukas](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8200881447): 32/32 correlated writes in heating, manual release returned to the internal reading, and off/fan responses were received without conclusive physical restoration. The new response-status and timing changes still need supervised hardware validation.
 
 ## Three different outcomes
 

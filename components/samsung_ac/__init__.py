@@ -1,3 +1,5 @@
+import re
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import (
@@ -76,6 +78,7 @@ CLIMATE_SCHEMA = climate.climate_schema(Samsung_AC_Climate)
 
 CONF_DEVICE_ID = "samsung_ac_device_id"
 CONF_DEVICE_ADDRESS = "address"
+CONF_LOCAL_DEVICE_ADDRESS = "device_address"
 CONF_DEVICE_ROOM_TEMPERATURE = "room_temperature"
 CONF_DEVICE_ROOM_TEMPERATURE_OFFSET = "room_temperature_offset"
 CONF_DEVICE_TARGET_TEMPERATURE = "target_temperature"
@@ -108,13 +111,16 @@ CONF_DEVICE_OUT_SENSOR_VOLTAGE = "outdoor_voltage"
 CONF_MAP_AUTO_TO_HEAT_COOL = "map_auto_to_heat_cool"
 CONF_DEBUG_LOG_MESSAGES_ON_CHANGE = "debug_log_messages_on_change"
 CONF_NON_NASA_TX_DELAY_MS = "non_nasa_tx_delay_ms"
+CONF_FLOW_CONTROL_TX_DELAY_MS = "flow_control_tx_delay_ms"
 CONF_DEVICE_FILTER_RESET = "filter_reset"
 CONF_DEVICE_FILTER_WARNING = "filter_warning"
 CONF_DEVICE_DEFROSTING = "defrosting"
 
 # Named binary sensors backed by a NASA message (NASA only)
 NASA_BINARY_SENSORS = {
-    CONF_DEVICE_FILTER_WARNING: 0x4027,  # NASA_FILTER_WARNING, cleared by filter_reset (0x4025)
+    # NASA_FILTER_WARNING, cleared by filter_reset (0x4025). Non-NASA publishes the filter bit of
+    # Cmd20 under the same number; filter_reset clears it there with a bit of the control message.
+    CONF_DEVICE_FILTER_WARNING: 0x4027,
     CONF_DEVICE_DEFROSTING: 0x402E,  # ENUM_IN_STATE_DEFROST_MODE
 }
 
@@ -340,10 +346,10 @@ EXTERNAL_TEMPERATURE_SCHEMA = cv.All(
             default_restore_mode="DISABLED", icon="mdi:thermometer-alert",
         ),
         cv.Optional("update_interval", default="45s"): cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=30), max=cv.TimePeriod(seconds=300))),
-        cv.Optional("max_age", default="120s"): cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=30), max=cv.TimePeriod(seconds=600))),
+        cv.Optional("max_age", default="120s"): cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=30), max=cv.TimePeriod(seconds=7200))),
         cv.Optional("observe_for", default="60s"): cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=30), max=cv.TimePeriod(seconds=300))),
         cv.Optional("response_timeout", default="5s"): cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=1), max=cv.TimePeriod(seconds=10))),
-        cv.Optional("verification_timeout", default="90s"): cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=45), max=cv.TimePeriod(seconds=300))),
+        cv.Optional("verification_timeout", default="300s"): cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=45), max=cv.TimePeriod(seconds=300))),
         cv.Optional("minimum", default=5): cv.float_range(min=-20, max=60),
         cv.Optional("maximum", default=40): cv.float_range(min=-20, max=60),
         cv.Optional("max_step", default=5): cv.float_range(min=0.1, max=20),
@@ -370,16 +376,14 @@ def validate_device(config):
         if CONF_DEVICE_ROOM_TEMPERATURE in config and config[CONF_DEVICE_ROOM_TEMPERATURE][CONF_ID] == source:
             raise cv.Invalid("external source cannot be the unit's own room_temperature")
     if CONF_DEVICE_DISPLAY_LIGHT in config:
-        import re
-
         if not re.fullmatch(r"20\.[0-9a-fA-F]{2}\.[0-9a-fA-F]{2}", config[CONF_DEVICE_ADDRESS]):
             raise cv.Invalid("display_light is only supported for NASA indoor devices (20.cc.aa)")
         config[CONF_DEVICE_ADDRESS] = config[CONF_DEVICE_ADDRESS].lower()
-    if CONF_DEVICE_FILTER_RESET in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
-        raise cv.Invalid("filter_reset is only supported for NASA devices")
     if CONF_DEVICE_SILENCE_MODE in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
         raise cv.Invalid("silence_mode is only supported for NASA devices")
     for key in NASA_BINARY_SENSORS:
+        if key == CONF_DEVICE_FILTER_WARNING:
+            continue  # Non-NASA indoor units report it in Cmd20
         if key in config and len(config[CONF_DEVICE_ADDRESS]) == 2:
             raise cv.Invalid(f"{key} is only supported for NASA devices")
     return config
@@ -553,6 +557,7 @@ CONF_DEBUG_LOG_MESSAGES_RAW = "debug_log_messages_raw"
 CONF_NON_NASA_KEEPALIVE = "non_nasa_keepalive"
 CONF_NON_NASA_POWER_SOURCE = "non_nasa_power_source"
 CONF_NON_NASA_MAINS_VOLTAGE = "non_nasa_mains_voltage"
+CONF_NON_NASA_ENERGY_COUNTER = "non_nasa_energy_counter"
 
 NonNasaPowerSource = samsung_ac.enum("NonNasaPowerSource", is_class=True)
 NON_NASA_POWER_SOURCES = {
@@ -565,12 +570,31 @@ NON_NASA_POWER_SOURCES = {
 CONF_DEBUG_LOG_UNDEFINED_MESSAGES = "debug_log_undefined_messages"
 
 
-CONFIG_SCHEMA = (
+def validate_local_device_address(value):
+    value = cv.string(value).lower()
+    if not re.fullmatch(r"[0-9a-f]{2}\.[0-9a-f]{2}\.[0-9a-f]{2}", value):
+        raise cv.Invalid("device_address must be a NASA address in the format kk.cc.aa")
+    if value[:2] not in {"50", "60", "62", "65", "6a", "80"}:
+        raise cv.Invalid("device_address must use a NASA controller address class (50, 60, 62, 65, 6a, 80)")
+    return value
+
+
+def validate_local_address_conflicts(config):
+    local = config[CONF_LOCAL_DEVICE_ADDRESS]
+    for device in config[CONF_DEVICES]:
+        if device[CONF_DEVICE_ADDRESS].lower() == local:
+            raise cv.Invalid("device_address must not match a configured device address")
+    return config
+
+
+CONFIG_SCHEMA = cv.All((
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(Samsung_AC),
             # cv.Optional(CONF_PAUSE, default=False): cv.boolean,
+            cv.Optional(CONF_LOCAL_DEVICE_ADDRESS, default="80.ff.00"): validate_local_device_address,
             cv.Optional(CONF_FLOW_CONTROL_PIN): pins.gpio_output_pin_schema,
+            cv.Optional(CONF_FLOW_CONTROL_TX_DELAY_MS, default=0): cv.int_range(min=0, max=100),
             cv.Optional(CONF_DEBUG_MQTT_HOST, default=""): cv.string,
             cv.Optional(CONF_DEBUG_MQTT_PORT, default=1883): cv.int_,
             cv.Optional(CONF_DEBUG_MQTT_USERNAME, default=""): cv.string,
@@ -584,6 +608,7 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_NON_NASA_MAINS_VOLTAGE, default=230.0): cv.float_range(
                 min=80.0, max=280.0
             ),
+            cv.Optional(CONF_NON_NASA_ENERGY_COUNTER, default=False): cv.boolean,
             cv.Optional(CONF_NON_NASA_TX_DELAY_MS, default=0): cv.int_range(
                 min=0, max=1000
             ),
@@ -595,12 +620,14 @@ CONFIG_SCHEMA = (
     )
     .extend(uart.UART_DEVICE_SCHEMA)
     .extend(cv.polling_component_schema("30s"))
-)
+), validate_local_address_conflicts)
 
 
 def validate_external_devices(config):
     devices = config[CONF_DEVICES]
     external = [d for d in devices if "external_room_temperature" in d]
+    if external and config.get(CONF_LOCAL_DEVICE_ADDRESS, "80.ff.00") != "80.ff.00":
+        raise cv.Invalid("experimental external temperature requires the default device_address (80.ff.00)")
     # Reject direct feedback through any configured unit or injection diagnostic.
     outputs = [d[CONF_DEVICE_ROOM_TEMPERATURE][CONF_ID] for d in devices if CONF_DEVICE_ROOM_TEMPERATURE in d]
     for device in external:
@@ -986,12 +1013,15 @@ async def to_code(config):
 
     # Mapping of config keys to their corresponding methods
     config_actions = {
+        CONF_LOCAL_DEVICE_ADDRESS: var.set_device_address,
         CONF_DEBUG_LOG_MESSAGES: var.set_debug_log_messages,
         CONF_DEBUG_LOG_MESSAGES_RAW: var.set_debug_log_messages_raw,
         CONF_NON_NASA_KEEPALIVE: var.set_non_nasa_keepalive,
         CONF_NON_NASA_POWER_SOURCE: var.set_non_nasa_power_source,
         CONF_NON_NASA_MAINS_VOLTAGE: var.set_non_nasa_mains_voltage,
+        CONF_NON_NASA_ENERGY_COUNTER: var.set_non_nasa_energy_counter,
         CONF_NON_NASA_TX_DELAY_MS: var.set_non_nasa_tx_delay_ms,
+        CONF_FLOW_CONTROL_TX_DELAY_MS: var.set_flow_control_tx_delay_ms,
         CONF_DEBUG_LOG_UNDEFINED_MESSAGES: var.set_debug_log_undefined_messages,
         CONF_DEBUG_LOG_MESSAGES_ON_CHANGE: var.set_debug_log_messages_on_change,
     }

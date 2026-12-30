@@ -16,7 +16,7 @@ namespace samsung_ac
         uint32_t max_age = 120000;
         uint32_t observe_for = 60000;
         uint32_t response_timeout = 5000;
-        uint32_t verification_timeout = 90000;
+        uint32_t verification_timeout = 300000;
         float minimum = 5;
         float maximum = 40;
         float max_step = 5;
@@ -97,6 +97,7 @@ namespace samsung_ac
         bool release_pending_ = false;
         bool release_queued_ = false;
         bool release_sent_ = false;
+        bool release_awaiting_response_ = false;
         uint32_t release_generation_ = 0;
         uint32_t release_requested_at_ = 0;
         uint32_t release_sent_at_ = 0;

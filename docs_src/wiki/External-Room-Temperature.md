@@ -1,6 +1,6 @@
 # External room temperature (NASA, experimental)
 
-**HARDWARE INJECTION NOT TESTED by this implementation. Supervised experiments only.**
+**Supervised experiments only. One community heating pilot of the preceding revision has passed; the current revision has not been hardware tested.**
 This optional feature sends an external Celsius measurement to one NASA F1/F2 indoor
 unit. It is disabled by default, including after every ESP restart. It does not
 change the climate entity's setpoint, temperature offset, display-light switch, or
@@ -12,8 +12,7 @@ until the air conditioner is power-cycled. Turning this feature OFF, disconnecti
 Home Assistant, rebooting ESPHome, or a sensor fault cannot by itself prove
 that the unit has returned to its physical sensor. On 2026-12-28 a community
 tester demonstrated `0x7FFF` release on one multi-split NASA installation in
-heating and idle. The optional draft release mechanism below is unverified on
-the pilot hardware; unattended/production use remains blocked.
+heating and idle. On 2026-12-29 [Lukas tested the draft](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8200881447) on an AJ052TXJ3KG/EU system in heating: 32/32 writes received a correlated Response, 30/30 completed reported matches, and manual release returned to the internal reading. Off/fan release received a Response but physical restoration could not be distinguished. This is one installation; unattended/production use remains blocked.
 Do not configure automations to enable this switch or re-enable it after faults.
 
 See [Internal sensor restoration investigation](External-Temperature-Recovery.md)
@@ -29,7 +28,7 @@ and [discussion #261](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus
 | Item | Interpretation and confidence |
 | --- | --- |
 | `0x4203` | Candidate external temperature, Variable, signed tenths °C. A community F1/F2 experiment reports successful `Write` (`DataType=2`) from `50.00.00` on AJ080TXJ4KG / R09TXEAAWKNEU. This is model-specific evidence, not a universal Samsung contract. |
-| Source class `0x50` | WiredRemote. Configured explicitly per feature packet; normal JIG source `80.ff.00` and ordinary climate requests are preserved. An unused address must be established by bus inspection; no automatic controller impersonation. |
+| Source class `0x50` | WiredRemote. Configured explicitly per feature packet; normal JIG source `80.ff.00` and ordinary climate requests are preserved. An unused address must be established by bus inspection; no automatic controller impersonation. The experimental sender requires the normal `device_address` to remain at its default `80.ff.00` until combinations with alternative controller identities are independently tested. |
 | `0x4204` | Unit-reported room/control temperature. Observed only. A post-send matching value is evidence of reported value adoption, not proof of physical regulation. |
 | `0x4201` | Setpoint. Never used as the external temperature destination or fallback. |
 | `0x4076`, `0x423A`, `0x42DA`, `0x4118` | Historical zone/source-selection experiments, especially EHS/F3/F4. No speculative write, read-to-write assumption, EEPROM change, or installer/service option is implemented. |
@@ -79,7 +78,7 @@ samsung_ac:
         max_age: 120s
         observe_for: 60s
         response_timeout: 5s
-        verification_timeout: 90s
+        verification_timeout: 300s
         minimum: 5
         maximum: 40
         max_step: 5
@@ -135,17 +134,17 @@ a cached snapshot on reconnect, and neither ESPHome nor this protocol proves the
 age of the physical measurement behind that snapshot. Do not use an HA helper or
 template that periodically republishes cached temperatures as a freshness source.
 If the real sensor does not publish unchanged readings, this feature will expire
-them; arrange genuine periodic measurement reports or keep it disabled.
+them; arrange genuine periodic measurement reports or keep it disabled. For a supervised event-driven source you may explicitly increase `max_age` (up to 2 h), but that prolongs the interval during which a failed source can leave a stale temperature active. Prefer the shortest interval supported by genuine source reports and never republish a cached value to fake freshness. A longer source age does not relax the independent indoor power/mode deadline.
 
 | Option | Default / allowed range |
 | --- | --- |
 | `sensor`, `source_address`, `enable_switch` | Required. Source `50.cc.aa`, target `20.cc.aa`; `ff` channel/device addresses forbidden. |
 | Three acknowledgement flags | Required `true`. |
 | `update_interval` | 45 s; 30–300 s. |
-| `max_age` | 120 s; at least update interval, at most 600 s. Applies to raw input and known unit power/mode. |
+| `max_age` | 120 s; at least update interval, at most 7200 s. Applies only to raw input; indoor power/mode have an independent 300 s deadline. |
 | `observe_for` | 60 s; 30–300 s after bus processing starts. Passive controller detection. |
 | `response_timeout` | 5 s; 1–10 s from actual UART send. |
-| `verification_timeout` | 90 s; 45–300 s from actual UART send for reported temperature to follow. |
+| `verification_timeout` | 300 s; 45–300 s from actual UART send for reported temperature to follow. |
 | `minimum`, `maximum` | 5–40 °C software envelope; configurable within −20–60 °C, minimum below maximum. This is not a hardware rating. |
 | `max_step` | 5 °C between accepted raw events; 0.1–20 °C. |
 | `tolerance` | 0.5 °C for reported match; 0.1–2 °C. |
@@ -177,7 +176,7 @@ them; arrange genuine periodic measurement reports or keep it disabled.
    tolerance and deadline. `reported_match` compares that report to the last sent
    value; the `reported_match` phase additionally requires the correlated echo.
    Neither proves physical control or source selection. Heating/cooling must be
-   assessed separately. A later divergent report faults.
+   assessed separately. A later divergent report faults. Some units report `0x4204` about every 162 s, so the default deadline is 300 s. A unit whose `0x4204` does not follow the injected value is not supported by this conservative verification; do not disable it or apply a fixed heating offset. The reported 2 K and 5 K heating compensation differences may depend on installer settings; those are not changed by this feature.
 6. Refresh no faster than the configured interval after actual send and only after
    both pieces of evidence. Sensor expiry, invalid/implausible input, bus failure,
    unit power OFF, mode change, invalid operating report or verification failure
@@ -213,7 +212,8 @@ that a delivered frame is obeyed. No installer settings, `0x8000`, or
 remain in place.
 
 When opted in, the status diagnostic appends `release=pending`,
-`release=sent_unverified`, or a blocked/timeout/rejected unverified result.
+`release=sent_unverified`, `release=response_received_unverified`,
+`release=no_response_unverified`, `release=nack_unverified`, or a blocked/timeout/rejected unverified result. A release Response must match the target, destination, packet number and `0x4203` within the response timeout; the payload can contain the previous temperature. No automatic retries occur and a new session cannot start during the response window.
 Even a received ACK or normal temperature report does not prove the selected
 sensor. Verify independent room measurements and actual control response in
 each operating mode before considering the model supported. Cached HA values

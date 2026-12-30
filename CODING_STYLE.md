@@ -27,9 +27,9 @@ Follow these conventions for new code. In existing files, match the surrounding 
 
 ## Before opening a pull request
 
-Add a regression case when changing behavior. Use the C++ tests for frames and send queues, and the Python tests for schema and code generation.
+Add a regression case when changing behavior. If the change is for a Non-NASA model that has no file in `test/non_nasa_units/` yet, add its frames there (see the README in that folder). Use the C++ tests for frames and send queues, and the Python tests for schema and code generation.
 
-Run the C++ tests from the repository root with a C++17-capable `g++`. The aggregate script runs all eight suites sequentially:
+Run the C++ tests from the repository root with a C++17-capable `g++`. The aggregate script runs all nine suites sequentially:
 
 ```sh
 sh test/test.sh
@@ -46,6 +46,7 @@ sh test/test_non_nasa_error_code.sh
 sh test/test_non_nasa_temperatures.sh
 sh test/test_non_nasa_altmode.sh
 sh test/test_non_nasa_power.sh
+sh test/test_non_nasa_units.sh
 ```
 
 With ESPHome installed in your Python environment, run the schema and code generation tests from the same directory:

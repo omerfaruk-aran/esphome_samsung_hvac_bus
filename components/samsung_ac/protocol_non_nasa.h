@@ -70,6 +70,7 @@ namespace esphome
             NonNasaWindDirection wind_direction = NonNasaWindDirection::Stop;
 
             bool power = false;
+            bool filter_warning = false; // the unit asks for its filter to be cleaned
 
             std::string to_string();
         };
@@ -157,6 +158,14 @@ namespace esphome
             std::string to_string();
         };
 
+        struct NonNasaCommandC5 // from outdoor unit
+        {
+            // Energy the unit has used since it was switched on, in steps of 0.1 kWh
+            uint8_t energy_steps = 0;
+
+            std::string to_string();
+        };
+
         struct NonNasaCommandF1 // from outdoor unit
         {
             uint16_t outdoor_unit_EEV_A = 0;
@@ -206,6 +215,7 @@ namespace esphome
             CmdA5 = 0xa5,
             CmdC0 = 0xc0,
             CmdC1 = 0xc1,
+            CmdC5 = 0xc5,
             CmdC6 = 0xc6,
             CmdF0 = 0xf0,
             CmdF1 = 0xf1,
@@ -235,6 +245,7 @@ namespace esphome
                 NonNasaCommandA5 commandA5;
                 NonNasaCommandC0 commandC0;
                 NonNasaCommandC1 commandC1;
+                NonNasaCommandC5 commandC5;
                 NonNasaCommandC6 commandC6;
                 NonNasaCommandF0 commandF0;
                 NonNasaCommandF1 commandF1;
@@ -257,6 +268,9 @@ namespace esphome
             NonNasaMode mode = NonNasaMode::Heat;
             bool power = false;
             NonNasaWindDirection wind_direction = NonNasaWindDirection::Stop;
+            // Ask the indoor unit to clear its filter counter and filter warning. The state fields
+            // above are sent unchanged with it.
+            bool filter_reset = false;
 
             std::vector<uint8_t> encode();
             std::string to_string();
@@ -271,6 +285,10 @@ namespace esphome
             uint32_t time_sent;
             uint8_t retry_count;
             uint8_t resend_count;
+            // A filter reset on its own changes nothing else: while it waits for its Cmd54 it keeps
+            // carrying the state the unit reports, so that a resend cannot undo a change made with
+            // the remote in the meantime.
+            bool state_from_unit = false;
         };
 
         extern std::list<NonNasaRequestQueueItem> nonnasa_requests;
