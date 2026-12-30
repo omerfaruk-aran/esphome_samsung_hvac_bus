@@ -1262,6 +1262,18 @@ namespace esphome
                 return;
             }
 
+            if (target->has_nasa_service_telemetry() &&
+                (packet_.command.dataType == DataType::Notification || packet_.command.dataType == DataType::Response))
+            {
+                for (std::size_t index = 0; index < packet_.messages.size(); ++index)
+                {
+                    const auto code = static_cast<uint16_t>(packet_.messages[index].messageNumber);
+                    if (target->wants_nasa_service_telemetry(source, code))
+                        if (const auto value = decode_nasa_service_telemetry(packet_, index))
+                            target->set_nasa_service_telemetry(source, code, *value);
+                }
+            }
+
             if (packet_.command.dataType == DataType::Ack)
             {
                 if (dest == me)
@@ -1304,6 +1316,11 @@ namespace esphome
 
             for (auto &message : packet_.messages)
             {
+                // Structured history belongs to the opted-in typed entity, not a scalar.
+                if (target->has_nasa_service_telemetry() && message.type == Structure &&
+                    static_cast<uint16_t>(message.messageNumber) == 0x461E &&
+                    target->wants_nasa_service_telemetry(source, 0x461E))
+                    continue;
                 process_messageset(source, dest, message, target);
             }
         }
