@@ -57,7 +57,7 @@ Several NonNASA options are off by default, because not every unit has what they
 | Suggestion | Shown when |
 |---|---|
 | `non_nasa_energy_counter: true` | The outdoor unit's own energy counter (message `c5`) has been seen to go up. |
-| `non_nasa_mains_voltage: auto` | The power is estimated from message `f3` (the unit sends neither `8d` with its power nor `a5`) and a DC link voltage between 200 and 420 V has been read. Experimental. |
+| `non_nasa_mains_voltage: auto` | The currently selected power source is a fresh `f3` report (including explicit configuration or automatic fallback) and a plausible mains estimate from the DC link has been received within the last five minutes. A valid estimate requires recent `f3` current, 200–420 V DC and 180–280 V estimated AC. Experimental; not a direct mains measurement. |
 | `non_nasa_power_split: capacity` | Two or more indoor units report the capacity they ask for (message `40`). Experimental. |
 
 The suggestions change nothing by themselves.

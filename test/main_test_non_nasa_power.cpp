@@ -661,15 +661,59 @@ static void test_suggestions()
     // Outdoor unit dc estimates its power from CmdF3 and its DC link reads 318 V
     assert(!suggested("Outdoor unit dc"));
     test_process_data(f3(0xdc), target);
-    assert(suggested("Outdoor unit dc: the mains voltage reads about 245 V, the power estimate uses 230 V"));
+    assert(suggested("Outdoor unit dc: estimated mains voltage from DC link is about 245 V, the power estimate uses 230 V"));
     non_nasa_mains_voltage_auto = true;
-    assert(!suggested("Outdoor unit dc: the mains voltage"));
+    assert(!suggested("Outdoor unit dc: estimated mains voltage"));
     non_nasa_mains_voltage_auto = false;
     // A unit that reports its own power (CmdA5) has no use for the mains voltage
     test_process_data(f3(0xdd), target);
-    assert(suggested("Outdoor unit dd: the mains voltage"));
+    assert(suggested("Outdoor unit dd: estimated mains voltage"));
     test_process_data(a5(0xdd), target);
-    assert(!suggested("Outdoor unit dd: the mains voltage"));
+    assert(!suggested("Outdoor unit dd: estimated mains voltage"));
+
+    // Explicit source choice takes priority over the history of received sources.
+    non_nasa_power_source = NonNasaPowerSource::CmdA5;
+    assert(!suggested("Outdoor unit dc: estimated mains voltage"));
+    non_nasa_power_source = NonNasaPowerSource::Cmd8D;
+    assert(!suggested("Outdoor unit dc: estimated mains voltage"));
+    non_nasa_power_source = NonNasaPowerSource::CmdF3;
+    assert(suggested("Outdoor unit dd: estimated mains voltage"));
+    non_nasa_power_source = NonNasaPowerSource::Auto;
+    // When A5 (or 8D) stops reporting, F3 becomes the active source again.
+    test_process_data(cmd8d(0xdd), target);
+    assert(!suggested("Outdoor unit dd: estimated mains voltage"));
+    esphome::test_millis_value += TIMEOUT_MS;
+    test_process_data(f3(0xdd), target);
+    assert(suggested("Outdoor unit dd: estimated mains voltage"));
+    assert(!suggested("Outdoor unit dc: estimated mains voltage")); // F3 itself is stale
+    // Refresh F3 current without a voltage: an old estimate must expire after five minutes.
+    const auto no_voltage = frame(0xdd, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0, 0, 0});
+    const auto f4 = frame(0xdd, 0x00, 0xf4, {0x3d, 0, 0xa2, 0, 0, 0, 0, 0});
+    esphome::test_millis_value += 299999;
+    test_process_data(no_voltage, target);
+    assert(suggested("Outdoor unit dd: estimated mains voltage"));
+    esphome::test_millis_value++;
+    assert(!suggested("Outdoor unit dd: estimated mains voltage"));
+    // A fresh F4 can restore the hint, but never using stale F3 compressor state.
+    test_process_data(f4, target);
+    assert(suggested("Outdoor unit dd: estimated mains voltage"));
+    // The suggestion is read-only: fixed-voltage power is still used, and no auto sensor is exposed.
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.2f * 230.0f * 0.72f));
+    assert(target.last_custom_sensor_values.count("dd/62448") == 0);
+    esphome::test_millis_value += 300000;
+    test_process_data(f4, target);
+    test_process_data(no_voltage, target);
+    assert(!suggested("Outdoor unit dd: estimated mains voltage"));
+    // Implausible readings do not renew the hint.
+    test_process_data(frame(0xdd, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0xd2, 0, 0}), target);
+    assert(!suggested("Outdoor unit dd: estimated mains voltage"));
+    // Wraparound must not invalidate a fresh reading.
+    esphome::test_millis_value = UINT32_MAX - 1000;
+    test_process_data(f3(0xdf), target);
+    esphome::test_millis_value += 2000;
+    assert(suggested("Outdoor unit df: estimated mains voltage"));
+    esphome::test_millis_value += 300000;
+    assert(!suggested("Outdoor unit df: estimated mains voltage"));
 
     // A counter that goes up is suggested, one that stands still is not
     test_process_data(frame(0xdc, 0x00, 0xc5, {0x00, 0x00, 0x05, 0, 0, 0, 0, 0}), target);

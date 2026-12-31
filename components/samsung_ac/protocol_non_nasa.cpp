@@ -164,22 +164,24 @@ namespace esphome
 
         // What the DC link said last about the mains, noted also while the option is off, only to
         // suggest the option (non_nasa_suggestions). Not used for any published value.
-        struct MainsSeen
-        {
-            float voltage_v = 0;
-            float current_a = 0;
-        };
-        std::map<std::string, MainsSeen> mains_seen_;
+        std::map<std::string, MainsEstimate> mains_seen_;
 
-        static void note_dc_link(const std::string &address, float dc_link_v)
+        static void note_dc_link(const std::string &address, float dc_link_v, uint32_t now)
         {
             if (dc_link_v < DC_LINK_MIN_V || dc_link_v > DC_LINK_MAX_V)
                 return;
-            MainsSeen &seen = mains_seen_[address];
+            const auto it = mains_seen_.find(address);
+            if (it == mains_seen_.end() || !it->second.current_seen ||
+                (uint32_t)(now - it->second.current_at) >= MAINS_AVERAGE_MS)
+                return;
+            MainsEstimate &seen = it->second;
             const float mains = dc_link_v / (seen.current_a >= DC_LINK_RUNNING_FROM_A ? DC_LINK_PER_MAINS_RUNNING
                                                                                      : DC_LINK_PER_MAINS_STOPPED);
             if (mains >= AUTO_MAINS_MIN_V && mains <= AUTO_MAINS_MAX_V)
+            {
                 seen.voltage_v = mains;
+                seen.at = now;
+            }
         }
 
         static bool mains_estimate_fresh(const MainsEstimate &estimate, uint32_t now)
@@ -246,20 +248,35 @@ namespace esphome
 
         // Notes that the unit sent this power message, and tells whether it is the one to publish
         // power and energy from now (unsigned differences: safe across the millis() wraparound)
+        static bool power_source_fresh(const PowerSources &sources, uint8_t index, uint32_t now)
+        {
+            return sources.seen[index] && (uint32_t)(now - sources.at[index]) < POWER_SOURCE_TIMEOUT_MS;
+        }
+
+        // Use the same source selection for publishing and read-only suggestions. This never
+        // refreshes a timestamp or changes the selected source merely by opening a log connection.
+        static bool power_source_selected(const PowerSources &sources, NonNasaPowerSource source, uint32_t now)
+        {
+            const uint8_t index = static_cast<uint8_t>(source);
+            if (!power_source_fresh(sources, index, now))
+                return false;
+            if (non_nasa_power_source != NonNasaPowerSource::Auto)
+                return source == non_nasa_power_source;
+            for (uint8_t i = static_cast<uint8_t>(NonNasaPowerSource::Cmd8D); i < index; i++)
+            {
+                if (power_source_fresh(sources, i, now))
+                    return false;
+            }
+            return true;
+        }
+
         static bool power_source_active(const std::string &address, NonNasaPowerSource source, uint32_t now)
         {
             PowerSources &sources = power_sources_[address];
             const uint8_t index = static_cast<uint8_t>(source);
             sources.at[index] = now;
             sources.seen[index] = true;
-            if (non_nasa_power_source != NonNasaPowerSource::Auto)
-                return source == non_nasa_power_source;
-            for (uint8_t i = static_cast<uint8_t>(NonNasaPowerSource::Cmd8D); i < index; i++)
-            {
-                if (sources.seen[i] && (uint32_t)(now - sources.at[i]) < POWER_SOURCE_TIMEOUT_MS)
-                    return false; // a source that comes first still reports
-            }
-            return true;
+            return power_source_selected(sources, source, now);
         }
 
         // Share of current times mains voltage that is real power, for the estimate from CmdF3.
@@ -518,7 +535,8 @@ namespace esphome
         std::vector<std::string> non_nasa_suggestions()
         {
             std::vector<std::string> suggestions;
-            char line[200];
+            char line[240];
+            const uint32_t now = millis();
             if (!non_nasa_energy_counter)
             {
                 for (const auto &pair : energy_counters_)
@@ -536,19 +554,17 @@ namespace esphome
             {
                 for (const auto &pair : mains_seen_)
                 {
-                    if (pair.second.voltage_v <= 0)
+                    if (!mains_estimate_fresh(pair.second, now))
                         continue;
-                    // The mains voltage only counts for the power estimated from CmdF3: a unit that
-                    // reports its power itself (Cmd8D, CmdA5) gains nothing
+                    // Only suggest when F3 is the currently selected, fresh power source,
+                    // including explicitly configured sources and automatic timeout fallback.
                     const auto sources = power_sources_.find(pair.first);
                     if (sources == power_sources_.end() ||
-                        !sources->second.seen[static_cast<uint8_t>(NonNasaPowerSource::CmdF3)] ||
-                        sources->second.seen[static_cast<uint8_t>(NonNasaPowerSource::Cmd8D)] ||
-                        sources->second.seen[static_cast<uint8_t>(NonNasaPowerSource::CmdA5)])
+                        !power_source_selected(sources->second, NonNasaPowerSource::CmdF3, now))
                         continue;
                     snprintf(line, sizeof(line),
-                             "Outdoor unit %s: the mains voltage reads about %.0f V, the power estimate uses %.0f V. "
-                             "Add 'non_nasa_mains_voltage: auto' to follow the reading (experimental).",
+                             "Outdoor unit %s: estimated mains voltage from DC link is about %.0f V, the power estimate uses %.0f V. "
+                             "Add 'non_nasa_mains_voltage: auto' to follow the estimate (experimental).",
                              pair.first.c_str(), pair.second.voltage_v, non_nasa_mains_voltage);
                     suggestions.push_back(line);
                 }
@@ -2119,7 +2135,7 @@ namespace esphome
                 if (wanted != voltage_from_cmdf4_.end() && wanted->second && raw_voltage > 0)
                 {
                     target->set_outdoor_voltage(nonpacket_.src, (float)raw_voltage * 2);
-                    note_dc_link(nonpacket_.src, (float)raw_voltage * 2);
+                    note_dc_link(nonpacket_.src, (float)raw_voltage * 2, millis());
                     dc_link_reading(nonpacket_.src, (float)raw_voltage * 2, millis());
                 }
             }
@@ -2187,8 +2203,11 @@ namespace esphome
                 voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v < CMDF3_MIN_VOLTAGE_V;
                 // The DC link voltage tells the mains voltage, whichever message supplies the
                 // voltage sensor
-                mains_seen_[nonpacket_.src].current_a = nonpacket_.commandF3.inverter_current_a;
-                note_dc_link(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v);
+                MainsEstimate &seen = mains_seen_[nonpacket_.src];
+                seen.current_a = nonpacket_.commandF3.inverter_current_a;
+                seen.current_at = now;
+                seen.current_seen = true;
+                note_dc_link(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v, now);
                 if (non_nasa_mains_voltage_auto)
                 {
                     MainsEstimate &estimate = mains_estimates_[nonpacket_.src];
