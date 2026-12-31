@@ -106,7 +106,7 @@ actually sends, and does not guess a protocol version from the model. What has b
 | Multi split AJ080RCJ4EG, 4 x AR09RXWXCWKNEU | `a5` | `f3` byte 8 | `f3` byte 9 | not sent | stays 0 | board `cc` with port temperatures |
 | Single split AR12RXWXCWKNEU / AR12RXWXCWKX | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is 0) | temperatures | counts | one valve in `f1` |
 | Multi split AJ036JCJ5CH/AA, five ports, set to Fahrenheit (from one posted log) | not seen | `f3` byte 8 | `f3` byte 9 | not seen | not seen | board `cc`; set temperature in °F; valves rest at 480 steps, not 80; capacity codes 35 and 45 in `40` |
-| Single split AR09NXWSAURNEU (reported) | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is 0) | temperatures | counts | no humidity in `24`; filter reset confirmed |
+| Single split AR09NXWSAURNEU (reported) | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is 0) | temperatures | counts | no humidity in `24`; filter reset confirmed off, fan and [heating](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/445#issuecomment-8248304383); [fan-to-heat power recovery verified](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/458#issuecomment-8248118131) |
 | Single split, outdoor RC071DHXEA, indoor 7.1 kW (reported) | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is a flag: 0 in standby, 1 while the inverter is powered) | temperatures | 0 in a short run | `2f` carries the same pipe temperature twice; no humidity in `24`; inverter disconnected in standby |
 
 Frames of the systems in this table, with the values they give, are kept in `test/non_nasa_units/`

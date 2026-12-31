@@ -1558,7 +1558,7 @@ All <em>inferred</em>:</p>
 <tr>
 <td><code>16</code></td>
 <td><code>cc</code></td>
-<td>Four 16-bit temperatures in 0.1 °C.</td>
+<td>Four 16-bit temperatures in 0.1 °C. A unit set to Fahrenheit seems to send them in 0.1 °F: an AJ036JCJ5CH/AA at rest showed 472 to 495 in <code>16</code> and <code>17</code> with 11 °C outside (8.5 to 9.7 °C if read as °F). One log; the component reads them as °C.</td>
 </tr>
 <tr>
 <td><code>17</code>, <code>18</code></td>
@@ -1632,13 +1632,22 @@ actually sends, and does not guess a protocol version from the model. What has b
 <td>one valve in <code>f1</code></td>
 </tr>
 <tr>
+<td>Multi split AJ036JCJ5CH/AA, five ports, set to Fahrenheit (from one posted log)</td>
+<td>not seen</td>
+<td><code>f3</code> byte 8</td>
+<td><code>f3</code> byte 9</td>
+<td>not seen</td>
+<td>not seen</td>
+<td>board <code>cc</code>; set temperature in °F; valves rest at 480 steps, not 80; capacity codes 35 and 45 in <code>40</code></td>
+</tr>
+<tr>
 <td>Single split AR09NXWSAURNEU (reported)</td>
 <td>estimate from <code>f3</code></td>
 <td><code>f3</code> byte 8</td>
 <td><code>f4</code> byte 6 (<code>f3</code> byte 9 is 0)</td>
 <td>temperatures</td>
 <td>counts</td>
-<td>no humidity in <code>24</code>; filter reset confirmed</td>
+<td>no humidity in <code>24</code>; filter reset confirmed off, fan and <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/445#issuecomment-8248304383">heating</a>; <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/458#issuecomment-8248118131">fan-to-heat power recovery verified</a></td>
 </tr>
 <tr>
 <td>Single split, outdoor RC071DHXEA, indoor 7.1 kW (reported)</td>
@@ -1653,8 +1662,8 @@ actually sends, and does not guess a protocol version from the model. What has b
 </table>
 <p>Frames of the systems in this table, with the values they give, are kept in <code>test/non_nasa_units/</code>
 and replayed by the tests. Frames of other models are welcome: the README in that folder says how
-to add a file. Software versions are not decoded yet; the option codes and the rated capacity that
-the component logs at start-up (see Identification) are the best label for a system so far.</p>
+to add a file. The component logs the option codes, the rated capacity and the software versions of
+the units at start-up (see Identification): together they are the best label for a system so far.</p>
 <h2 id="single-split">Single split<a class="headerlink" href="#single-split" title="Permanent link">&para;</a></h2>
 <p>Seen on the second system (indoor unit at address <code>00</code>, outdoor unit <code>c8</code>): thirteen minutes of
 cooling at 44 to 72 Hz, eleven hours of heating at 43 to 47 Hz, two hours at up to 81 Hz, several
@@ -1774,7 +1783,14 @@ of each indoor unit to the log at level <code>INFO</code>, once, when it has rea
 two minutes), and again if they change:</p>
 <pre><code>Indoor unit 01: product option code 011C05-17EA29-271920-3715D4
 Indoor unit 01: rated capacity 2.5 kW cooling, 3.2 kW heating
+Indoor unit 01: software 934A of 2018-02-01, revision 0
+Outdoor unit c8: main software 2080A of 2019-03-14
 </code></pre>
+<p>The software lines follow the field definitions of the service software (<code>21</code> sub-page 0 of an
+indoor unit, <code>f8</code> pages 1 and 2 of an outdoor unit). The year is one hex digit on the bus and is
+counted from 2010: 7 and 9 on units built in 2017 and 2019, <code>d</code> and <code>e</code> (2023, 2024) in a log of an
+AJ036JCJ5CH/AA posted in 2025. A field that does not read as a date is not logged (the inverter
+page of the two systems above).</p>
 <p>Nothing is published to Home Assistant. <em>Inferred</em> from the logs, apart from the product option
 code, which the service manual confirms.</p>
 <ul>
@@ -1889,8 +1905,8 @@ Inverter 485</em> and the <code>f4</code> of <em>Single Inverter (2011)</em>) an
 <tbody>
 <tr>
 <td>4</td>
-<td>bit <code>80</code>: the unit is set to Fahrenheit; low 7 bits: set temperature, minus 55</td>
-<td>seen (Celsius only)</td>
+<td>bit <code>80</code>: the unit is set to Fahrenheit; low 7 bits: set temperature, minus 55 in Celsius, as it is in Fahrenheit</td>
+<td>seen: Celsius on our units; <code>c6</code> and <code>d6</code> (70 °F, 86 °F) in a log of an AJ036JCJ5CH/AA, where room and pipe temperatures in bytes 5 to 7 stay in Celsius</td>
 </tr>
 <tr>
 <td>5</td>
@@ -2396,6 +2412,46 @@ the number <code>(command &lt;&lt; 8) | byte</code>; the pages of <code>1c</code
 <td>outdoor <code>c8</code></td>
 <td><code>0xF305</code></td>
 <td>Capacity that all indoor units together ask for, in the unit of <code>0x4009</code> (<code>f3</code> byte 5).</td>
+</tr>
+<tr>
+<td>indoor</td>
+<td><code>0x2008</code></td>
+<td>1 while the unit reports a defrost (<code>20</code> byte 8 bit <code>10</code>). <em>defined</em> by the service software; no defrost has been logged yet. The bit is no longer read as part of the mode.</td>
+</tr>
+<tr>
+<td>indoor</td>
+<td><code>0x2009</code></td>
+<td>1 while the unit asks the compressor to run for it (<code>20</code> byte 9 bits <code>0c</code>): the room is below the target in heating, above it in cooling. <em>seen</em></td>
+</tr>
+<tr>
+<td>indoor</td>
+<td><code>0x200A</code></td>
+<td>Faults of the indoor unit as a bit mask (<code>20</code> byte 10): 1 room sensor, 2 pipe sensor, 4 fan, 8 communication, 16 float switch, 32 expansion valve open, 128 pipe out sensor. <em>defined</em>; 0 on every unit logged.</td>
+</tr>
+<tr>
+<td>outdoor <code>c8</code></td>
+<td><code>0xF008</code></td>
+<td>Legacy 0/1 flag from the low two bits of <code>f0</code> byte 8, retained for existing configurations; it is not a reliable running indicator.</td>
+</tr>
+<tr>
+<td>outdoor <code>c8</code></td>
+<td><code>0xF0F0</code></td>
+<td>Speed of the outdoor fan in rpm (<code>f0</code> byte 8, tens of rpm). <em>seen</em> (780 rpm while heating). Separate synthetic message number to preserve the legacy flag.</td>
+</tr>
+<tr>
+<td>outdoor <code>c8</code></td>
+<td><code>0xF009</code></td>
+<td>1 while the four-way valve is switched (<code>f0</code> byte 9 bit <code>40</code>): heating, 0 in cooling and in a defrost. <em>seen</em> in heating and cooling.</td>
+</tr>
+<tr>
+<td>outdoor <code>c8</code></td>
+<td><code>0xF306</code></td>
+<td>Operating state of the outdoor unit (<code>f3</code> byte 6, low 5 bits): 0 start prohibited, 1 off, 2 safety start, 3 stasis, 4 normal operation, 5 defrost, 6 non-stop defrost, 7 pump down, 11 test operation, 15 pipe check, 16 refrigerant charging, 17 refrigerant recovery. <em>seen</em> 1, 2 and 4 on a multi split. The single split families do not define this byte: an AR12 shows 2 while it runs. Treat it as a raw diagnostic on other models, not a universal operating-state enumeration.</td>
+</tr>
+<tr>
+<td>outdoor <code>c8</code></td>
+<td><code>0xF3F0</code></td>
+<td>Experimental mains voltage estimated from the DC link, with <code>non_nasa_mains_voltage: auto</code> only. Unknown after five minutes without a valid reading (on next <code>f3</code>); the power calculation then falls back to 230 V.</td>
 </tr>
 <tr>
 <td>board <code>cc</code></td>
