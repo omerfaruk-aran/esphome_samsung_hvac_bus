@@ -27,6 +27,12 @@ try adding `flow_control_tx_delay_ms: 2` under `samsung_ac`. This waits 2 ms aft
 enabling the transmit pin before sending. The allowed range is 0–100 ms, default 0 (no delay); the option
 has no effect without a flow-control pin. It does not change the delay after sending.
 
+### Non-NASA: reception works but control or power readings are missing
+
+These symptoms may have different causes. [Issue #362](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/362#issuecomment-8249891841) reports that some AJ-series multi-split units do not send a power-bearing `8d` frame at all. Update to the current component and use `non_nasa_power_source: auto` (default). It can select `a5` unit-reported input power or estimate from `f3` if `8d` is unavailable. See [Non-NASA power and energy](NASA-vs-NonNASA-Protocols.md#power-and-energy-on-nonnasa-units). The old repeated `Unsupported alt_mode 0` warning was also addressed by read-only preset handling.
+
+If the unit still receives data but cannot be controlled, or repeatedly logs a controller registration request, capture a short raw bus log including registration and a single attempted control action. Include model numbers, ESP/RS485 hardware, ESPHome version and component revision. Power-source or preset fixes do not by themselves prove registration is resolved.
+
 ### Debugging Data Reception
 
 - **Dump Incoming Data**  

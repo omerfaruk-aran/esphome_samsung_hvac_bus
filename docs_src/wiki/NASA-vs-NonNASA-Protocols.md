@@ -42,6 +42,8 @@ capabilities:
 - Only one preset can be shown: WindFree wins over Quiet, Quiet over Fast. The remote's Comfort option sets the same bit as Quiet.
 - If the unit stops sending message `23` for 60 seconds, the preset is cleared on the next `20` status message.
 
+[SmartThings WindFree test in issue #384](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/384#issuecomment-8250760751): on an AR12RXWXCWKNEU single split in cooling, switching WindFree through the Wi-Fi module changed only the observed WindFree status bits (`23` byte 4 and `24` byte 10, both bit `0x10`); no new F1/F2 control frame was found. The same status bits were observed on AR09RXWXCWKNEU / AJ080RCJ4EG multi-split units. This supports read-only reporting on those models; it does not establish that every Non-NASA unit lacks a bus command. The IR remote or a supported Wi-Fi control path can be used to set the mode separately.
+
 ### Higher-resolution temperatures on NonNASA units
 
 On supported indoor units, message `2F` reports room, evaporator inlet and evaporator outlet temperatures with 0.1 °C resolution. Valid readings from this message take priority over the whole-degree readings in message `20`.
@@ -49,6 +51,8 @@ On supported indoor units, message `2F` reports room, evaporator inlet and evapo
 - If a valid reading for a particular sensor has not arrived for 60 seconds, that sensor falls back to message `20` until valid `2F` data returns.
 - Invalid values are ignored independently for each sensor.
 - The target temperature still comes from message `20`; units that never send `2F` retain their existing behaviour.
+
+**Setpoint step:** higher-resolution measured temperatures do not imply fractional setpoint control. In [issue #361](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/361#issuecomment-8250706669), SmartThings accepted 21.5, 22.5, 23.5 and 24.5 °C on an AR09RXWXCWKNEU / AJ080RCJ4EG in heating, but both the SmartThings readback and the F1/F2 `20` setpoint were rounded to 22, 23, 24 and 25 °C. 19.4 and 19.6 °C became 19 and 20 °C. The `2f` working target moved in whole-degree steps despite its 0.1 °C resolution. Keep a 1 °C target step for the existing Non-NASA control path; `visual.temperature_step` changes the UI, not the underlying command encoding. A model-specific capture showing a genuine fractional setpoint is still needed before adding support.
 
 ### Suggested options on NonNASA units
 

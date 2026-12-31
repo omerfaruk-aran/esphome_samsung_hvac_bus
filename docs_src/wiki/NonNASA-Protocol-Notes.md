@@ -269,6 +269,8 @@ Not found on the bus:
 - **A command for WindFree, quiet or sleep.** The state of WindFree is visible (`23`), a command to
   set it is not known. The `a0` command of wired remotes (link above) has the same layout as `b0`
   and carries sleep, quiet, filter reset and blade position bits (the filter reset bit works in `b0`, see above); #384 reports that `b0` with extra bits is acknowledged but leaves WindFree unchanged.
+  [A follow-up SmartThings capture](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/384#issuecomment-8250760751) on AR12RXWXCWKNEU cooling confirmed the IR-observed WindFree flags: `23` byte 4 and `24` byte 10 both change from `00` to `10`. No new command or control field appeared on F1/F2. The same flags were seen on the AR09RXWXCWKNEU / AJ080RCJ4EG multi split. This supports a read-only capability on the tested systems, not a protocol-wide impossibility proof.
+- **Fractional setpoints.** [SmartThings measurements on AR09RXWXCWKNEU / AJ080RCJ4EG](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/361#issuecomment-8250706669) in heating: 21.5, 22.5, 23.5 and 24.5 °C became 22, 23, 24 and 25 °C in both cloud readback and `20` byte 4; 19.4 became 19, 19.6 became 20. The working target in `2f` bytes 4–5 had 0.1 °C resolution but reported 25.0, 26.0, 27.0, 28.0, 22.0 and 23.0 °C respectively. The controller in this case was SmartThings, not the ESP bridge. Do not treat fractional UI steps or the working-target field as evidence for a fractional F1/F2 setpoint command. Other models remain unverified.
 
 Pressing any button on the infrared remote makes the unit take over the remote's whole state (set
 temperature, fan, mode), so a remote can undo changes made over the bus.

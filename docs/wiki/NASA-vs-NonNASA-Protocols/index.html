@@ -750,6 +750,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#suggested-options-on-nonnasa-units" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Suggested options on NonNASA units
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#power-and-energy-on-nonnasa-units" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1213,6 +1224,7 @@
 <li>Only one preset can be shown: WindFree wins over Quiet, Quiet over Fast. The remote's Comfort option sets the same bit as Quiet.</li>
 <li>If the unit stops sending message <code>23</code> for 60 seconds, the preset is cleared on the next <code>20</code> status message.</li>
 </ul>
+<p><a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/384#issuecomment-8250760751">SmartThings WindFree test in issue #384</a>: on an AR12RXWXCWKNEU single split in cooling, switching WindFree through the Wi-Fi module changed only the observed WindFree status bits (<code>23</code> byte 4 and <code>24</code> byte 10, both bit <code>0x10</code>); no new F1/F2 control frame was found. The same status bits were observed on AR09RXWXCWKNEU / AJ080RCJ4EG multi-split units. This supports read-only reporting on those models; it does not establish that every Non-NASA unit lacks a bus command. The IR remote or a supported Wi-Fi control path can be used to set the mode separately.</p>
 <h3 id="higher-resolution-temperatures-on-nonnasa-units">Higher-resolution temperatures on NonNASA units<a class="headerlink" href="#higher-resolution-temperatures-on-nonnasa-units" title="Permanent link">&para;</a></h3>
 <p>On supported indoor units, message <code>2F</code> reports room, evaporator inlet and evaporator outlet temperatures with 0.1 °C resolution. Valid readings from this message take priority over the whole-degree readings in message <code>20</code>.</p>
 <ul>
@@ -1220,6 +1232,32 @@
 <li>Invalid values are ignored independently for each sensor.</li>
 <li>The target temperature still comes from message <code>20</code>; units that never send <code>2F</code> retain their existing behaviour.</li>
 </ul>
+<p><strong>Setpoint step:</strong> higher-resolution measured temperatures do not imply fractional setpoint control. In <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/361#issuecomment-8250706669">issue #361</a>, SmartThings accepted 21.5, 22.5, 23.5 and 24.5 °C on an AR09RXWXCWKNEU / AJ080RCJ4EG in heating, but both the SmartThings readback and the F1/F2 <code>20</code> setpoint were rounded to 22, 23, 24 and 25 °C. 19.4 and 19.6 °C became 19 and 20 °C. The <code>2f</code> working target moved in whole-degree steps despite its 0.1 °C resolution. Keep a 1 °C target step for the existing Non-NASA control path; <code>visual.temperature_step</code> changes the UI, not the underlying command encoding. A model-specific capture showing a genuine fractional setpoint is still needed before adding support.</p>
+<h3 id="suggested-options-on-nonnasa-units">Suggested options on NonNASA units<a class="headerlink" href="#suggested-options-on-nonnasa-units" title="Permanent link">&para;</a></h3>
+<p>Several NonNASA options are off by default, because not every unit has what they need. The component watches the bus and, next to the list of discovered devices in the log (and in the configuration report shown when a log connection opens), names the options that this system could use, each with the line to add under <code>samsung_ac:</code>. An option that is already on is not mentioned.</p>
+<table>
+<thead>
+<tr>
+<th>Suggestion</th>
+<th>Shown when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>non_nasa_energy_counter: true</code></td>
+<td>The outdoor unit's own energy counter (message <code>c5</code>) has been seen to go up.</td>
+</tr>
+<tr>
+<td><code>non_nasa_mains_voltage: auto</code></td>
+<td>The currently selected power source is a fresh <code>f3</code> report (including explicit configuration or automatic fallback) and a plausible mains estimate from the DC link has been received within the last five minutes. A valid estimate requires recent <code>f3</code> current, 200–420 V DC and 180–280 V estimated AC. Experimental; not a direct mains measurement.</td>
+</tr>
+<tr>
+<td><code>non_nasa_power_split: capacity</code></td>
+<td>Two or more indoor units report the capacity they ask for (message <code>40</code>). Experimental.</td>
+</tr>
+</tbody>
+</table>
+<p>The suggestions change nothing by themselves.</p>
 <h3 id="power-and-energy-on-nonnasa-units">Power and energy on NonNASA units<a class="headerlink" href="#power-and-energy-on-nonnasa-units" title="Permanent link">&para;</a></h3>
 <p>NonNASA outdoor units report their power in different messages, and some do not report it at all. The source is chosen with <code>non_nasa_power_source</code> (default <code>auto</code>):</p>
 <table>

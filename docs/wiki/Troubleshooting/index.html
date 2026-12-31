@@ -677,6 +677,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#non-nasa-reception-works-but-control-or-power-readings-are-missing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Non-NASA: reception works but control or power readings are missing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#debugging-data-reception" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1217,6 +1228,9 @@
 try adding <code>flow_control_tx_delay_ms: 2</code> under <code>samsung_ac</code>. This waits 2 ms after
 enabling the transmit pin before sending. The allowed range is 0–100 ms, default 0 (no delay); the option
 has no effect without a flow-control pin. It does not change the delay after sending.</p>
+<h3 id="non-nasa-reception-works-but-control-or-power-readings-are-missing">Non-NASA: reception works but control or power readings are missing<a class="headerlink" href="#non-nasa-reception-works-but-control-or-power-readings-are-missing" title="Permanent link">&para;</a></h3>
+<p>These symptoms may have different causes. <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/362#issuecomment-8249891841">Issue #362</a> reports that some AJ-series multi-split units do not send a power-bearing <code>8d</code> frame at all. Update to the current component and use <code>non_nasa_power_source: auto</code> (default). It can select <code>a5</code> unit-reported input power or estimate from <code>f3</code> if <code>8d</code> is unavailable. See <a href="../NASA-vs-NonNASA-Protocols/#power-and-energy-on-nonnasa-units">Non-NASA power and energy</a>. The old repeated <code>Unsupported alt_mode 0</code> warning was also addressed by read-only preset handling.</p>
+<p>If the unit still receives data but cannot be controlled, or repeatedly logs a controller registration request, capture a short raw bus log including registration and a single attempted control action. Include model numbers, ESP/RS485 hardware, ESPHome version and component revision. Power-source or preset fixes do not by themselves prove registration is resolved.</p>
 <h3 id="debugging-data-reception">Debugging Data Reception<a class="headerlink" href="#debugging-data-reception" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Dump Incoming Data</strong><br />
