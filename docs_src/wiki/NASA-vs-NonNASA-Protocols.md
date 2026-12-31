@@ -50,6 +50,18 @@ On supported indoor units, message `2F` reports room, evaporator inlet and evapo
 - Invalid values are ignored independently for each sensor.
 - The target temperature still comes from message `20`; units that never send `2F` retain their existing behaviour.
 
+### Suggested options on NonNASA units
+
+Several NonNASA options are off by default, because not every unit has what they need. The component watches the bus and, next to the list of discovered devices in the log (and in the configuration report shown when a log connection opens), names the options that this system could use, each with the line to add under `samsung_ac:`. An option that is already on is not mentioned.
+
+| Suggestion | Shown when |
+|---|---|
+| `non_nasa_energy_counter: true` | The outdoor unit's own energy counter (message `c5`) has been seen to go up. |
+| `non_nasa_mains_voltage: auto` | The currently selected power source is a fresh `f3` report (including explicit configuration or automatic fallback) and a plausible mains estimate from the DC link has been received within the last five minutes. A valid estimate requires recent `f3` current, 200–420 V DC and 180–280 V estimated AC. Experimental; not a direct mains measurement. |
+| `non_nasa_power_split: capacity` | Two or more indoor units report the capacity they ask for (message `40`). Experimental. |
+
+The suggestions change nothing by themselves.
+
 ### Power and energy on NonNASA units
 
 NonNASA outdoor units report their power in different messages, and some do not report it at all. The source is chosen with `non_nasa_power_source` (default `auto`):
