@@ -1,0 +1,30 @@
+# Real received bus frames from Gioway's 2026-12-31 #458 retest, unchanged.
+# Timing rounded to whole seconds for the fixture; only RX frames are replayed.
+outdoor: unknown
+indoor: AR09NXWSAURNEU
+source: https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/458#issuecomment-8248118131
+checked: Home Assistant current 0.5 A after first F3; power is the component's estimate, not a meter
+
+32c8008d8802000000000000cf34
+    c8 outdoor_current none
+    c8 outdoor_power none
+wait 100
+32c8008d8802000000000000cf34
+    c8 outdoor_current none
+    c8 outdoor_power none
+wait 12
+32c8008d08000000000000004d34
+    c8 outdoor_current none
+    c8 outdoor_power none
+wait 12
+32c8008d81000000b500b700c634
+    c8 outdoor_current none
+    c8 outdoor_power none
+wait 27
+32c800f35a00012a050000004f34
+    c8 outdoor_current = 5
+    c8 outdoor_power = 82.8
+wait 12
+32c800f35a0001300e0000005e34
+    c8 outdoor_current = 14
+    c8 outdoor_power = 231.84
