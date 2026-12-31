@@ -162,6 +162,26 @@ namespace esphome
         const uint32_t MAINS_AVERAGE_MS = 300000;
         std::map<std::string, MainsEstimate> mains_estimates_;
 
+        // What the DC link said last about the mains, noted also while the option is off, only to
+        // suggest the option (non_nasa_suggestions). Not used for any published value.
+        struct MainsSeen
+        {
+            float voltage_v = 0;
+            float current_a = 0;
+        };
+        std::map<std::string, MainsSeen> mains_seen_;
+
+        static void note_dc_link(const std::string &address, float dc_link_v)
+        {
+            if (dc_link_v < DC_LINK_MIN_V || dc_link_v > DC_LINK_MAX_V)
+                return;
+            MainsSeen &seen = mains_seen_[address];
+            const float mains = dc_link_v / (seen.current_a >= DC_LINK_RUNNING_FROM_A ? DC_LINK_PER_MAINS_RUNNING
+                                                                                     : DC_LINK_PER_MAINS_STOPPED);
+            if (mains >= AUTO_MAINS_MIN_V && mains <= AUTO_MAINS_MAX_V)
+                seen.voltage_v = mains;
+        }
+
         static bool mains_estimate_fresh(const MainsEstimate &estimate, uint32_t now)
         {
             return estimate.voltage_v > 0 && (uint32_t)(now - estimate.at) < MAINS_AVERAGE_MS;
@@ -330,6 +350,9 @@ namespace esphome
             bool published = false; // a share is standing in its sensor
         };
         std::map<std::string, PowerSplitUnit> power_split_units_;
+        // Indoor units that reported what they ask of the outdoor unit (Cmd40), whether or not the
+        // power is being split: two or more make a multi split
+        std::map<std::string, bool> capacity_units_seen_;
         struct PowerSplitValves
         {
             float steps[4] = {0, 0, 0, 0};
@@ -490,6 +513,55 @@ namespace esphome
             }
             counter.published_kwh += grown;
             target->set_outdoor_cumulative_energy(address, static_cast<float>(counter.published_kwh * 1000.0));
+        }
+
+        std::vector<std::string> non_nasa_suggestions()
+        {
+            std::vector<std::string> suggestions;
+            char line[200];
+            if (!non_nasa_energy_counter)
+            {
+                for (const auto &pair : energy_counters_)
+                {
+                    if (!pair.second.hinted)
+                        continue;
+                    snprintf(line, sizeof(line),
+                             "Outdoor unit %s counts its own energy. Add 'non_nasa_energy_counter: true' and the "
+                             "energy sensor follows that counter.",
+                             pair.first.c_str());
+                    suggestions.push_back(line);
+                }
+            }
+            if (!non_nasa_mains_voltage_auto)
+            {
+                for (const auto &pair : mains_seen_)
+                {
+                    if (pair.second.voltage_v <= 0)
+                        continue;
+                    // The mains voltage only counts for the power estimated from CmdF3: a unit that
+                    // reports its power itself (Cmd8D, CmdA5) gains nothing
+                    const auto sources = power_sources_.find(pair.first);
+                    if (sources == power_sources_.end() ||
+                        !sources->second.seen[static_cast<uint8_t>(NonNasaPowerSource::CmdF3)] ||
+                        sources->second.seen[static_cast<uint8_t>(NonNasaPowerSource::Cmd8D)] ||
+                        sources->second.seen[static_cast<uint8_t>(NonNasaPowerSource::CmdA5)])
+                        continue;
+                    snprintf(line, sizeof(line),
+                             "Outdoor unit %s: the mains voltage reads about %.0f V, the power estimate uses %.0f V. "
+                             "Add 'non_nasa_mains_voltage: auto' to follow the reading (experimental).",
+                             pair.first.c_str(), pair.second.voltage_v, non_nasa_mains_voltage);
+                    suggestions.push_back(line);
+                }
+            }
+            if (non_nasa_power_split == NonNasaPowerSplit::Off && capacity_units_seen_.size() >= 2)
+            {
+                snprintf(line, sizeof(line),
+                         "%u indoor units share one outdoor unit. Add 'non_nasa_power_split: capacity' for an "
+                         "estimated power per indoor unit (experimental).",
+                         (unsigned)capacity_units_seen_.size());
+                suggestions.push_back(line);
+            }
+            return suggestions;
         }
 
         // Takes a reading of the unit's own energy counter (CmdC5)
@@ -1968,6 +2040,7 @@ namespace esphome
                 // the whole capacity, 5 as 11/16 and 4 as 9/16 of it in the total of CmdF3.
                 target->set_custom_sensor(nonpacket_.src, 0x4009, (float)nonpacket_.commandRaw.data[9 - 4]);
                 target->set_custom_sensor(nonpacket_.src, 0x400B, (float)(nonpacket_.commandRaw.data[11 - 4] & 0x07));
+                capacity_units_seen_[nonpacket_.src] = true;
                 if (non_nasa_power_split != NonNasaPowerSplit::Off)
                 {
                     const uint8_t level = nonpacket_.commandRaw.data[11 - 4] & 0x07;
@@ -2046,6 +2119,7 @@ namespace esphome
                 if (wanted != voltage_from_cmdf4_.end() && wanted->second && raw_voltage > 0)
                 {
                     target->set_outdoor_voltage(nonpacket_.src, (float)raw_voltage * 2);
+                    note_dc_link(nonpacket_.src, (float)raw_voltage * 2);
                     dc_link_reading(nonpacket_.src, (float)raw_voltage * 2, millis());
                 }
             }
@@ -2113,6 +2187,8 @@ namespace esphome
                 voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v < CMDF3_MIN_VOLTAGE_V;
                 // The DC link voltage tells the mains voltage, whichever message supplies the
                 // voltage sensor
+                mains_seen_[nonpacket_.src].current_a = nonpacket_.commandF3.inverter_current_a;
+                note_dc_link(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v);
                 if (non_nasa_mains_voltage_auto)
                 {
                     MainsEstimate &estimate = mains_estimates_[nonpacket_.src];

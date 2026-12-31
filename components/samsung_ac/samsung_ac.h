@@ -52,7 +52,8 @@ namespace esphome
       void update() override;
       void loop() override;
       void dump_config() override;
-      // Writes what the units told about themselves (non_nasa_identification_report)
+      // Writes what the units told about themselves (non_nasa_identification_report) and the
+      // options that the bus shows this system could use (non_nasa_suggestions)
       void log_report_();
 
       template <typename SensorType, typename ValueType>

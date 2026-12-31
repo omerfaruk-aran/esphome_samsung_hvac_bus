@@ -329,6 +329,11 @@ namespace esphome
         // report: the lines written when the values first arrive are soon out of the log.
         std::vector<std::string> non_nasa_identification_report();
 
+        // Options that are off although the bus shows that this system has what they need, one line
+        // each with the line of YAML that turns the option on. Written to the log with the list of
+        // discovered devices, so that a user who never read the documentation learns of them.
+        std::vector<std::string> non_nasa_suggestions();
+
         // The identification read from the unit at this address so far, or nullptr.
         const NonNasaIdentification *non_nasa_identification(const std::string &address);
 
