@@ -1,6 +1,7 @@
 #include "test_stuff.h"
 #include "../components/samsung_ac/external_room_temperature.h"
 #include <limits>
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include "esphome/core/log.h"
@@ -941,6 +942,132 @@ static void release_raw_replay_and_debug_correlation()
     }
 }
 
+// Align the encoder's rolling sequence to an actual capture without modifying the wire bytes.
+static void align_capture_sequence(const Packet &capture)
+{
+    unsigned attempts = 0;
+    while (Packet::create(capture.da, DataType::Read, MessageNumber::VAR_in_temp_external_f, 0).command.packetNumber !=
+           static_cast<uint8_t>(capture.command.packetNumber - 1))
+        assert(++attempts < 256);
+}
+
+static void lukas_supervised_log_transactions()
+{
+    // Isolated replay of real frames, not a reconstruction of the entire installation.
+    // Establish a fresh heating/session precondition in each fixture, then preserve captured
+    // offsets between TX, the correlated Response and independent Notifications.
+    ifstream input("test/fixtures/external_temperature/lukas/supervised_6753db2.tsv");
+    assert(input.good());
+    string kind, tx_hex, echo_hex, first_report_hex, extra, extra_hex;
+    int echo_ms, first_report_ms, value, final_value;
+    unsigned writes = 0, readbacks = 0, strict_matches = 0, releases = 0;
+    while (input >> kind >> tx_hex >> echo_ms >> echo_hex >> first_report_ms >> first_report_hex
+                 >> extra >> extra_hex >> value >> final_value)
+    {
+        auto tx = raw_packet(tx_hex.c_str());
+        auto echo = raw_packet(echo_hex.c_str());
+        assert(tx.sa.to_string() == "50.00.00" && tx.da.to_string() == "20.00.02");
+        assert(tx.command.dataType == DataType::Write && tx.messages.size() == 1);
+        assert(tx.messages[0].messageNumber == MessageNumber::VAR_in_temp_external_f);
+        assert(echo.sa.to_string() == "20.00.02" && echo.da.to_string() == "50.00.00");
+        assert(echo.command.dataType == DataType::Response);
+        assert(echo.command.packetNumber == tx.command.packetNumber && echo.messages.size() == 1);
+        assert(echo.messages[0].messageNumber == MessageNumber::VAR_in_temp_external_f && echo.messages[0].value == value);
+        assert(echo_ms >= 0 && echo_ms < 1000);
+        if (kind == "W")
+        {
+            ++writes;
+            Fixture f(0, Mode::Heat, false, false, "20.00.02");
+            // The capture uses up to ~164 s until the strict report; keep the isolated
+            // temperature sample valid, and refresh synthetic operating state as needed.
+            f.model.options.max_age = 300000;
+            align_capture_sequence(tx);
+            assert(f.send(value / 10.0f).encode() == hex_to_bytes(tx_hex));
+            const uint32_t sent_at = f.target.now;
+            f.target.now = sent_at + echo_ms;
+            f.model.observe(echo);
+            assert(f.model.state().phase == ExternalTemperaturePhase::AwaitReport);
+            assert(!f.model.state().reported_match && !f.model.state().external_reported_match);
+            const int strict_ms = stoi(extra);
+            vector<pair<int, string>> notifications;
+            if (first_report_ms >= 0) notifications.emplace_back(first_report_ms, first_report_hex);
+            if (strict_ms >= 0) notifications.emplace_back(strict_ms, extra_hex);
+            sort(notifications.begin(), notifications.end());
+            notifications.erase(unique(notifications.begin(), notifications.end()), notifications.end());
+            for (const auto &entry : notifications)
+            {
+                assert(entry.first >= echo_ms && entry.first < 300000);
+                f.target.now = sent_at + entry.first;
+                f.status(Mode::Heat);
+                auto notification = raw_packet(entry.second.c_str());
+                assert(notification.command.dataType == DataType::Notification);
+                assert(notification.sa.to_string() == "20.00.02");
+                f.model.observe(notification);
+                if (entry.first == first_report_ms && entry.second == first_report_hex)
+                {
+                    assert(f.model.state().external_reported_match);
+                    ++readbacks;
+                }
+            }
+            if (strict_ms >= 0)
+            {
+                assert(f.model.state().phase == ExternalTemperaturePhase::Following);
+                assert(f.model.state().reported_match);
+                assert(f.model.status_text().find("last_verification=reported_match") != string::npos);
+                ++strict_matches;
+            }
+            else
+            {
+                // The real run was stopped before a strict 4204 match; missing evidence
+                // must never be turned into confirmed control by the correlated Response.
+                assert(f.model.state().phase == ExternalTemperaturePhase::AwaitReport);
+                assert(f.model.status_text().find("last_verification=none") != string::npos);
+            }
+            assert(f.target.sent.size() == 1 && f.target.pending.empty());
+        }
+        else
+        {
+            assert(kind == "R" && tx.messages[0].value == 0x7FFF);
+            // The first three releases were without retry; the next three had it enabled.
+            Fixture f(0, Mode::Heat, true, releases >= 3, "20.00.02");
+            ++releases;
+            f.send(value / 10.0f);
+            align_capture_sequence(tx);
+            if (extra == "manual") f.model.enable(false);
+            else
+            {
+                auto stop = raw_packet(extra_hex.c_str());
+                f.model.observe(stop);
+                f.reason(extra == "off" ? "unit_off" : "mode_changed");
+            }
+            f.model.update();
+            f.target.deliver();
+            assert(f.target.sent.size() == 2 && f.target.sent.back().encode() == hex_to_bytes(tx_hex));
+            const uint32_t sent_at = f.target.now;
+            f.target.now = sent_at + echo_ms;
+            f.model.observe(echo);
+            assert(string(f.model.state().release_status) == "response_received_unverified");
+            assert(first_report_ms >= echo_ms && first_report_ms < 6000);
+            f.target.now = sent_at + first_report_ms;
+            auto notification = raw_packet(first_report_hex.c_str());
+            assert(notification.sa.to_string() == "20.00.02" && notification.command.dataType == DataType::Notification);
+            assert(any_of(notification.messages.begin(), notification.messages.end(), [&](const MessageSet &m) {
+                return m.messageNumber == MessageNumber::VAR_in_temp_external_f && m.value == final_value;
+            }));
+            f.model.observe(notification);
+            assert(!f.model.state().enabled && !f.model.state().reported_match);
+            assert(string(f.model.state().release_status) == "response_received_unverified");
+            assert(f.model.status_text().find("last_verification=none") != string::npos);
+            // Even with retry enabled, a matching Response suppresses a second release.
+            f.target.now += f.model.options.response_timeout;
+            f.model.update();
+            assert(f.target.sent.size() == 2 && f.target.pending.empty());
+        }
+    }
+    assert(input.eof());
+    assert(writes == 56 && readbacks == 54 && strict_matches == 51 && releases == 6);
+}
+
 static void release_retry_ignores_outdoor_burst()
 {
     // Missing Response traces were from a separate YAML sender, not release writes.
@@ -1262,6 +1389,7 @@ int main()
         {"old release reply ignored after retry transmission", release_retry_ignores_first_reply_after_second_send},
         {"release retry guards and reboot", release_retry_guard_failures_are_terminal},
         {"Lukas raw release frames and debug correlation", release_raw_replay_and_debug_correlation},
+        {"Lukas supervised 6753db2 raw transactions (56 writes, 6 releases)", lukas_supervised_log_transactions},
         {"outdoor burst replay and successful guarded retry", release_retry_ignores_outdoor_burst},
         {"Andreas four CSV fixtures and strict/alternative verification", andreas_csv_snapshots},
         {"alternative requires exact response and subsequent readback", alternative_requires_fresh_notification_and_echo},
