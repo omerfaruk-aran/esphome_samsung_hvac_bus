@@ -468,10 +468,11 @@ the number `(command << 8) | byte`; the pages of `1c` use `0x1C00 | page << 4 | 
 | indoor | `0x2008` | 1 while the unit reports a defrost (`20` byte 8 bit `10`). *defined* by the service software; no defrost has been logged yet. The bit is no longer read as part of the mode. |
 | indoor | `0x2009` | 1 while the unit asks the compressor to run for it (`20` byte 9 bits `0c`): the room is below the target in heating, above it in cooling. *seen* |
 | indoor | `0x200A` | Faults of the indoor unit as a bit mask (`20` byte 10): 1 room sensor, 2 pipe sensor, 4 fan, 8 communication, 16 float switch, 32 expansion valve open, 128 pipe out sensor. *defined*; 0 on every unit logged. |
-| outdoor `c8` | `0xF008` | Speed of the outdoor fan in rpm (`f0` byte 8, tens of rpm). *seen* (780 rpm while heating). Until now this number held a flag made from the low two bits of the byte. |
+| outdoor `c8` | `0xF008` | Legacy 0/1 flag from the low two bits of `f0` byte 8, retained for existing configurations; it is not a reliable running indicator. |
+| outdoor `c8` | `0xF0F0` | Speed of the outdoor fan in rpm (`f0` byte 8, tens of rpm). *seen* (780 rpm while heating). Separate synthetic message number to preserve the legacy flag. |
 | outdoor `c8` | `0xF009` | 1 while the four-way valve is switched (`f0` byte 9 bit `40`): heating, 0 in cooling and in a defrost. *seen* in heating and cooling. |
-| outdoor `c8` | `0xF306` | Operating state of the outdoor unit (`f3` byte 6, low 5 bits): 0 start prohibited, 1 off, 2 safety start, 3 stasis, 4 normal operation, 5 defrost, 6 non-stop defrost, 7 pump down, 11 test operation, 15 pipe check, 16 refrigerant charging, 17 refrigerant recovery. *seen* 1, 2 and 4 on a multi split. The single split families do not define this byte: an AR12 shows 2 while it runs. |
-| outdoor `c8` | `0xF3F0` | Mains voltage estimated from the DC link, with `non_nasa_mains_voltage: auto` only. |
+| outdoor `c8` | `0xF306` | Operating state of the outdoor unit (`f3` byte 6, low 5 bits): 0 start prohibited, 1 off, 2 safety start, 3 stasis, 4 normal operation, 5 defrost, 6 non-stop defrost, 7 pump down, 11 test operation, 15 pipe check, 16 refrigerant charging, 17 refrigerant recovery. *seen* 1, 2 and 4 on a multi split. The single split families do not define this byte: an AR12 shows 2 while it runs. Treat it as a raw diagnostic on other models, not a universal operating-state enumeration. |
+| outdoor `c8` | `0xF3F0` | Experimental mains voltage estimated from the DC link, with `non_nasa_mains_voltage: auto` only. Unknown after five minutes without a valid reading (on next `f3`); the power calculation then falls back to 230 V. |
 | board `cc` | `0x160A`, `0x1608`, `0x1606`, `0x1604` | Gas pipe temperature at port A, B, C, D in °C (`16`). |
 | board `cc` | `0x1804`, `0x170A`, `0x1708`, `0x1706` | Liquid pipe temperature at port A, B, C, D in °C (`18`, `17`). A place without a sensor is not published. |
 

@@ -141,56 +141,61 @@ namespace esphome
         // not a reading. Anything below this is taken as "not reported".
         const float CMDF3_MIN_VOLTAGE_V = 100.0f;
 
-        // Mains voltage estimated from the DC link voltage (non_nasa_mains_voltage: auto). The DC
-        // link is the rectified mains: 1.35 times the mains voltage while the compressor stands
-        // and about 1.30 times while it runs, on both units measured against a sub-meter (an
-        // AJ080RCJ4EG and an AR12RXWXCWKX, 230 V mains; the estimate was within 1 V of the meter).
-        // Averaged over about five minutes, because the DC link comes in 2 V steps and ripples.
-        // A DC link outside 200 to 420 V is not that of a 230 V unit under mains voltage (an
-        // inverter that is switched off in standby reads a few volts) and is left alone.
+        // Experimental 230 V mains estimate from DC link readings (two tested systems).
+        // Average valid readings over five minutes. Never use a stale/implausible estimate
+        // for power; a missing measurement falls back to the configured fixed voltage.
         struct MainsEstimate
         {
-            float voltage_v = 0; // 0 until the first reading
+            float voltage_v = 0; // 0 until the first valid reading
             float current_a = 0; // last CmdF3 current, tells whether the compressor runs
             uint32_t at = 0;
+            uint32_t current_at = 0;
+            bool current_seen = false;
         };
         const float DC_LINK_PER_MAINS_STOPPED = 1.35f;
         const float DC_LINK_PER_MAINS_RUNNING = 1.30f;
         const float DC_LINK_RUNNING_FROM_A = 0.5f;
         const float DC_LINK_MIN_V = 200.0f;
         const float DC_LINK_MAX_V = 420.0f;
-        const float MAINS_AVERAGE_MS = 300000.0f;
+        const float AUTO_MAINS_MIN_V = 180.0f;
+        const float AUTO_MAINS_MAX_V = 280.0f;
+        const uint32_t MAINS_AVERAGE_MS = 300000;
         std::map<std::string, MainsEstimate> mains_estimates_;
+
+        static bool mains_estimate_fresh(const MainsEstimate &estimate, uint32_t now)
+        {
+            return estimate.voltage_v > 0 && (uint32_t)(now - estimate.at) < MAINS_AVERAGE_MS;
+        }
 
         static void dc_link_reading(const std::string &address, float dc_link_v, uint32_t now)
         {
-            if (dc_link_v < DC_LINK_MIN_V || dc_link_v > DC_LINK_MAX_V)
+            if (!non_nasa_mains_voltage_auto || dc_link_v < DC_LINK_MIN_V || dc_link_v > DC_LINK_MAX_V)
                 return;
-            MainsEstimate &estimate = mains_estimates_[address];
+            auto it = mains_estimates_.find(address);
+            if (it == mains_estimates_.end() || !it->second.current_seen ||
+                (uint32_t)(now - it->second.current_at) >= MAINS_AVERAGE_MS)
+                return; // CmdF4 cannot infer the compressor state from stale CmdF3 current
+            MainsEstimate &estimate = it->second;
             const float mains = dc_link_v / (estimate.current_a >= DC_LINK_RUNNING_FROM_A ? DC_LINK_PER_MAINS_RUNNING
                                                                                          : DC_LINK_PER_MAINS_STOPPED);
-            if (estimate.voltage_v == 0)
-            {
+            if (mains < AUTO_MAINS_MIN_V || mains > AUTO_MAINS_MAX_V)
+                return;
+            if (!mains_estimate_fresh(estimate, now))
                 estimate.voltage_v = mains;
-            }
             else
             {
-                // unsigned difference: safe across the millis() wraparound
-                float share = (float)(uint32_t)(now - estimate.at) / MAINS_AVERAGE_MS;
-                if (share > 1.0f)
-                    share = 1.0f;
+                const float share = (float)(uint32_t)(now - estimate.at) / MAINS_AVERAGE_MS;
                 estimate.voltage_v += (mains - estimate.voltage_v) * share;
             }
             estimate.at = now;
         }
 
-        // The mains voltage for the CmdF3 estimate of this unit
-        static float mains_voltage(const std::string &address)
+        static float mains_voltage(const std::string &address, uint32_t now)
         {
             if (non_nasa_mains_voltage_auto)
             {
                 auto it = mains_estimates_.find(address);
-                if (it != mains_estimates_.end() && it->second.voltage_v > 0)
+                if (it != mains_estimates_.end() && mains_estimate_fresh(it->second, now))
                     return it->second.voltage_v;
             }
             return non_nasa_mains_voltage;
@@ -2108,10 +2113,17 @@ namespace esphome
                 voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v < CMDF3_MIN_VOLTAGE_V;
                 // The DC link voltage tells the mains voltage, whichever message supplies the
                 // voltage sensor
-                mains_estimates_[nonpacket_.src].current_a = nonpacket_.commandF3.inverter_current_a;
-                dc_link_reading(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v, now);
-                if (non_nasa_mains_voltage_auto && mains_estimates_[nonpacket_.src].voltage_v > 0)
-                    target->set_custom_sensor(nonpacket_.src, 0xF3F0, mains_estimates_[nonpacket_.src].voltage_v);
+                if (non_nasa_mains_voltage_auto)
+                {
+                    MainsEstimate &estimate = mains_estimates_[nonpacket_.src];
+                    estimate.current_a = nonpacket_.commandF3.inverter_current_a;
+                    estimate.current_at = now;
+                    estimate.current_seen = true;
+                    dc_link_reading(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v, now);
+                    if (estimate.voltage_v > 0)
+                        target->set_custom_sensor(nonpacket_.src, 0xF3F0,
+                            mains_estimate_fresh(estimate, now) ? estimate.voltage_v : NAN);
+                }
                 // Operating state of the outdoor unit as a number (multi split families)
                 target->set_custom_sensor(nonpacket_.src, 0xF306, (float)nonpacket_.commandF3.operating_state);
                 // Capacity that all indoor units together ask for, in the unit of Cmd40 byte 9
@@ -2119,7 +2131,7 @@ namespace esphome
                 if (active)
                 {
                     // The decoded power is for the configured voltage; scale it to the one in use
-                    const float power_w = nonpacket_.commandF3.inverter_power_w * mains_voltage(nonpacket_.src) / non_nasa_mains_voltage;
+                    const float power_w = nonpacket_.commandF3.inverter_power_w * mains_voltage(nonpacket_.src, now) / non_nasa_mains_voltage;
                     publish_power_and_energy(target, nonpacket_.src, power_w, now);
                 }
             }
@@ -2141,7 +2153,9 @@ namespace esphome
                 target->set_custom_sensor(nonpacket_.src, 0xF007, (float)nonpacket_.commandF0.inverter_current_frequency_hz);
                 target->set_custom_sensor(nonpacket_.src, 0xF004, nonpacket_.commandF0.outdoor_unit_defrost_control ? 1.0f : 0.0f);
                 // Speed of the outdoor fan in rpm (the byte counts tens of rpm)
-                target->set_custom_sensor(nonpacket_.src, 0xF008, (float)nonpacket_.commandF0.outdoor_unit_fan_rpm);
+                target->set_custom_sensor(nonpacket_.src, 0xF008, (float)nonpacket_.commandF0.outdoor_unit_bldc_fan);
+                // Preserve the historical flag; RPM gets a separate synthetic message number.
+                target->set_custom_sensor(nonpacket_.src, 0xF0F0, (float)nonpacket_.commandF0.outdoor_unit_fan_rpm);
                 target->set_custom_sensor(nonpacket_.src, 0xF009, nonpacket_.commandF0.outdoor_unit_four_way_valve ? 1.0f : 0.0f);
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdC6)

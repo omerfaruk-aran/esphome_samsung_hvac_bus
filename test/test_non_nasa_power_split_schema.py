@@ -16,8 +16,10 @@ class PowerSplitSchemaTest(unittest.TestCase):
     def setUp(self):
         self.workspace = Path(self.enterContext(TemporaryDirectory(prefix="power-split-")))
 
-    def run_esphome(self, command, mode=None, framework="arduino", with_integration=False):
+    def run_esphome(self, command, mode=None, framework="arduino", with_integration=False, voltage=None):
         samsung = {"devices": [{"address": "c8"}, {"address": "00"}, {"address": "01"}]}
+        if voltage is not None:
+            samsung["non_nasa_mains_voltage"] = voltage
         if mode is not None:
             samsung["non_nasa_power_split"] = mode
         config = {
@@ -53,6 +55,31 @@ class PowerSplitSchemaTest(unittest.TestCase):
         result = self.run_esphome(["config"], "invalid")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("non_nasa_power_split", result.stdout + result.stderr)
+
+    def test_mains_voltage_fixed_auto_and_invalid(self):
+        for value in (None, 80, 240, 280, "auto", "AUTO"):
+            with self.subTest(voltage=value):
+                result = self.run_esphome(["config"], voltage=value)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for value in (79, 281, "invalid"):
+            with self.subTest(voltage=value):
+                result = self.run_esphome(["config"], voltage=value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("non_nasa_mains_voltage", result.stdout + result.stderr)
+
+    def test_mains_voltage_codegen_for_both_frameworks(self):
+        for framework in ("arduino", "esp-idf"):
+            for voltage in ("auto", 240):
+                with self.subTest(framework=framework, voltage=voltage):
+                    result = self.run_esphome(["compile", "--only-generate"], framework=framework, voltage=voltage)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    cpp = (self.workspace / "build" / "src" / "main.cpp").read_text()
+                    if voltage == "auto":
+                        self.assertIn("set_non_nasa_mains_voltage_auto(true)", cpp)
+                        self.assertNotIn("->set_non_nasa_mains_voltage(", cpp)
+                    else:
+                        self.assertIn("->set_non_nasa_mains_voltage(240.0f)", cpp)
+                        self.assertNotIn("set_non_nasa_mains_voltage_auto(true)", cpp)
 
     def test_documented_sensor_codegen(self):
         for framework in ("arduino", "esp-idf"):

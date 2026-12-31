@@ -171,7 +171,8 @@ static void test_service_software_readings()
 
     // Outdoor unit of that single split (logged): fan at 780 rpm, four-way valve switched (heating)
     feed(target, "32c800f0003c3c3c4e4000000a34");
-    assert(custom(target, "c8/61448") == 780.0f); // 0xF008
+    assert(custom(target, "c8/61448") == 1.0f); // legacy 0xF008 flag
+    assert(custom(target, "c8/61680") == 780.0f); // 0xF0F0 RPM
     assert(custom(target, "c8/61449") == 1.0f);   // 0xF009
 
     // Outdoor unit of the multi split (logged): operating state 4, normal operation; then the

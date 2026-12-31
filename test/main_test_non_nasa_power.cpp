@@ -596,6 +596,48 @@ static void test_mains_voltage_from_dc_link()
     assert(near(target.last_set_outdoor_instantaneous_power_value, 2.2f * 230.0f * 0.72f));
 }
 
+static void test_mains_estimate_expiry_and_bounds()
+{
+    DebugTarget target;
+    reset(1000);
+    non_nasa_mains_voltage_auto = true;
+    const auto invalid = frame(0xd8, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0x00, 0, 0});
+    const auto good = frame(0xd8, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0xa2, 0, 0});
+    const auto too_high = frame(0xd8, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0xd2, 0, 0});
+    const auto too_low = frame(0xd8, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0x64, 0, 0});
+    test_process_data(good, target);
+    assert(near(target.last_custom_sensor_values["d8/62448"], 324.0f / 1.30f));
+    esphome::test_millis_value += 150000;
+    test_process_data(too_high, target); // 420 V DC / 1.30 exceeds 280 V AC
+    assert(near(target.last_custom_sensor_values["d8/62448"], 324.0f / 1.30f));
+    esphome::test_millis_value += 149999;
+    test_process_data(too_low, target); // 200 V DC / 1.30 is below 180 V AC
+    assert(near(target.last_custom_sensor_values["d8/62448"], 324.0f / 1.30f));
+    esphome::test_millis_value++;
+    test_process_data(invalid, target);
+    assert(std::isnan(target.last_custom_sensor_values["d8/62448"]));
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.2f * 230.0f * 0.72f));
+    // The next valid value starts a new estimate, without averaging in stale data.
+    const auto restored = frame(0xd8, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0x96, 0, 0});
+    test_process_data(restored, target);
+    assert(near(target.last_custom_sensor_values["d8/62448"], 300.0f / 1.30f));
+    // A different outdoor source must fall back, not borrow d8's reading.
+    test_process_data(frame(0xd9, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0, 0, 0}), target);
+    assert(target.last_custom_sensor_values.count("d9/62448") == 0);
+    assert(near(target.last_set_outdoor_instantaneous_power_value, 2.2f * 230.0f * 0.72f));
+    // Stale F3 current must not qualify a later F4 reading.
+    esphome::test_millis_value += 300000;
+    test_process_data(frame(0xd9, 0x00, 0xf4, {0x3d, 0, 0xa2, 0, 0, 0, 0, 0}), target);
+    test_process_data(frame(0xd9, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0, 0, 0}), target);
+    assert(target.last_custom_sensor_values.count("d9/62448") == 0);
+    // Fresh readings remain fresh across millis wraparound.
+    esphome::test_millis_value = UINT32_MAX - 1000;
+    test_process_data(frame(0xda, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0xa2, 0, 0}), target);
+    esphome::test_millis_value += 2000;
+    test_process_data(frame(0xda, 0x00, 0xf3, {0x4e, 0x1e, 0x02, 0x30, 0x16, 0, 0, 0}), target);
+    assert(near(target.last_custom_sensor_values["da/62448"], 324.0f / 1.30f));
+}
+
 int main()
 {
     test_power_split();
@@ -610,5 +652,6 @@ int main()
     test_energy_counter_rollover();
     test_energy_counter_not_used();
     test_mains_voltage_from_dc_link();
+    test_mains_estimate_expiry_and_bounds();
     cout << "all Non-NASA power tests passed" << endl;
 }
