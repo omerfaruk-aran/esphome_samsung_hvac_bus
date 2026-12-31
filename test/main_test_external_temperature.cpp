@@ -1198,6 +1198,39 @@ static void multi_device_and_decoder()
     // This is the final case: the shared protocol holds the fixture pointer until process exit.
 }
 
+static void status_retains_last_verification_independently_of_current_transaction()
+{
+    for (bool alternative : {false, true})
+    {
+        Fixture f(0, Mode::Heat, false, false, "20.00.01", alternative);
+        auto status = [&]() { return f.model.status_text(); };
+        assert(status().find("last_verification=none") != string::npos);
+        f.send(); f.echo(); f.report(alternative ? 170 : 200);
+        if (alternative) f.external_report(200);
+        const string match = alternative ? "last_verification=external_reported_match" : "last_verification=reported_match";
+        assert(status().find(match) != string::npos);
+        f.target.now += 45000;
+        f.model.receive_sample(21);
+        f.model.update();
+        assert(status().find("queued:write_scheduled") == 0 && status().find(match) != string::npos);
+        f.target.deliver();
+        assert(f.model.state().phase == ExternalTemperaturePhase::AwaitEcho);
+        assert(!f.model.state().reported_match && !f.model.state().external_reported_match);
+        // The retained result describes the last completed transaction, not this new write.
+        assert(status().find(match) != string::npos);
+        f.echo(); f.report(210);
+        if (alternative) f.external_report(210);
+        assert(status().find(match) != string::npos);
+        f.model.enable(false);
+        assert(status().find("last_verification=none") != string::npos);
+        f.target.now += 45000; f.arm(); f.target.deliver(); f.echo(); f.report(alternative ? 170 : 200);
+        if (alternative) f.external_report(200);
+        assert(status().find(match) != string::npos);
+        observe(f.model, message(f.model.address(), MessageNumber::ENUM_in_operation_power, 0));
+        assert(status().find("fault:unit_off") == 0 && status().find("last_verification=none") != string::npos);
+    }
+}
+
 int main()
 {
     using Test = pair<const char *, void (*)()>;
@@ -1235,6 +1268,7 @@ int main()
         {"alternative valid 4204 and deadline", alternative_requires_valid_4204_and_no_late_evidence},
         {"alternative divergence, queued cancellation and release", alternative_divergence_stops_and_releases},
         {"alternative acknowledgements and operating guards", alternative_acknowledgement_and_operating_guards},
+        {"status keeps last completed verification separate from queue", status_retains_last_verification_independently_of_current_transaction},
         {"multiple units/decoder integration", multi_device_and_decoder},
     };
     for (const auto &test : tests) { test.second(); cout << "PASS " << test.first << endl; }

@@ -17,6 +17,8 @@ On 2026-12-30 [Lukas re-tested `032e0b0`](https://github.com/omerfaruk-aran/esph
 
 [Andreas supplied four HA history CSVs](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8235632748) for two indoor units. Over 257.25 combined valid device-hours in heating with power ON, 0x4203 was within 0.5 K of the sent temperature for at least 99.97% of recorded time in each file; 0x4204 never matched that tolerance. A fixed 3 K correction fit only 63.63% and 24.80% of recent thermostat-on intervals on the respective units. This makes a fixed correction unsuitable. A separate opt-in verifies the reported external reference instead, without claiming physical control or changing the value sent. The strict 0x4204 policy remains the default. These histories have no raw response correlation or independent control/physical release evidence.
 
+[Lukas supervised a re-test of revision `6753db2`](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/pull/406#issuecomment-8248607804) on a second indoor address (20.00.02) of the same AJ052TXJ3KG/EU heating installation: 56/56 normal writes and 6/6 releases received correlated Responses, 51 completed strict reports matched, and all six releases returned to the independently distinguishable internal reading within 1–6 s. Three releases with optional retry enabled needed only one attempt; no timeout/recovery path was exercised. The new alternative 0x4203 policy was not enabled, and cooling was not tested. The reported status-entity timing issue is addressed by retaining the last completed verification separately from the current phase. These remain model-specific observations, not a physical-control or recovery guarantee.
+
 Do not configure automations to enable this switch or re-enable it after faults.
 
 See [Internal sensor restoration investigation](External-Temperature-Recovery.md)
@@ -204,7 +206,13 @@ them; arrange genuine periodic measurement reports or keep it disabled. For a su
 `reported_temperature` is the last valid observed `0x4204`, which may become stale;
 it is not substituted into climate state. `fresh` refers only to the raw input.
 `reported_match` is cleared on a new transmission, fault or manual disable.
-`status` includes the phase and reason; `failures` counts session faults and resets
+`status` includes the current phase and reason, plus `last_verification=none`,
+`last_verification=reported_match` (strict), or `last_verification=external_reported_match`
+(alternative). The latest completed verification stays visible while another write is
+queued or in flight; it is historical evidence for the current enabled session,
+not confirmation that the new write or physical control succeeded. The current
+match binary sensors still clear on actual transmission, and the retained result
+clears on fault, disable or re-arm. `failures` counts session faults and resets
 on ESP restart. Diagnostics are published on change to avoid routine log floods.
 The enable switch being OFF means this sender has stopped, **not** that the unit
 uses its internal sensor. Other temperature/UI values can remain stale.

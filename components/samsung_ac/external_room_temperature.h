@@ -72,6 +72,7 @@ namespace samsung_ac
         const ExternalTemperatureState &state() const { return state_; }
         const std::string &address() const { return address_; }
         static const char *phase_name(ExternalTemperaturePhase phase);
+        std::string status_text() const;
 
     protected:
         MessageTarget *target_;
@@ -85,6 +86,8 @@ namespace samsung_ac
         bool sample_valid_ = false;
         bool have_sample_ = false;
         bool echo_seen_ = false;
+        // Historical result within this enabled session only; never authorizes a write.
+        bool session_verified_ = false;
         bool post_tx_report_ = false;
         bool post_echo_external_report_ = false;
         uint32_t observe_started_ = 0;

@@ -91,9 +91,7 @@ namespace samsung_ac
             external_match_->publish_state(state.external_reported_match);
         if (status_ != nullptr)
         {
-            std::string value = std::string(ExternalRoomTemperature::phase_name(state.phase)) + ":" + state.reason;
-            if (model_->options.release_on_stop)
-                value += std::string(";release=") + state.release_status;
+            const std::string value = model_->status_text();
             if (!status_->has_state() || status_->state != value)
                 status_->publish_state(value);
         }

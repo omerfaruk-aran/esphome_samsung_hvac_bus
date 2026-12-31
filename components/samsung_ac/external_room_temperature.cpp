@@ -32,6 +32,16 @@ namespace samsung_ac
         return "unknown";
     }
 
+    std::string ExternalRoomTemperature::status_text() const
+    {
+        std::string value = std::string(phase_name(state_.phase)) + ":" + state_.reason;
+        if (options.release_on_stop)
+            value += std::string(";release=") + state_.release_status;
+        value += std::string(";last_verification=") + (session_verified_ ?
+            (options.verify_reported_4203 ? "external_reported_match" : "reported_match") : "none");
+        return value;
+    }
+
     bool ExternalRoomTemperature::valid_address(const std::string &address, uint8_t klass)
     {
         if (address.size() != 8 || address[2] != '.' || address[5] != '.')
@@ -128,6 +138,7 @@ namespace samsung_ac
             return;
         ++generation_;
         state_.enabled = false;
+        session_verified_ = false;
         state_.reported_match = false;
         state_.external_reported_match = false;
         ++state_.failures;
@@ -186,6 +197,7 @@ namespace samsung_ac
         {
             ++generation_;
             state_.enabled = false;
+            session_verified_ = false;
             state_.reported_match = false;
             state_.external_reported_match = false;
             request_release();
@@ -206,6 +218,7 @@ namespace samsung_ac
         }
         ++generation_;
         arm_revision_ = sample_revision_;
+        session_verified_ = false;
         echo_seen_ = false;
         post_tx_report_ = false;
         post_echo_external_report_ = false;
@@ -525,6 +538,7 @@ namespace samsung_ac
                      state_.external_reported_match && post_tx_report_)
             {
                 state_.verified_at = target_->get_miliseconds();
+                session_verified_ = true;
                 transition(ExternalTemperaturePhase::FollowingExternal, "echo_and_external_report_match_control_unverified");
             }
         }
@@ -534,6 +548,7 @@ namespace samsung_ac
                  (state_.phase == ExternalTemperaturePhase::AwaitEcho || state_.phase == ExternalTemperaturePhase::AwaitReport))
         {
             state_.verified_at = target_->get_miliseconds();
+            session_verified_ = true;
             transition(ExternalTemperaturePhase::Following, "echo_and_report_match_not_control_proof");
         }
     }
