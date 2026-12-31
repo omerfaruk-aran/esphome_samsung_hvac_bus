@@ -84,6 +84,33 @@ static void test_identification()
 
     // The same layout from the outdoor unit (CmdC9 of a single split) is not an indoor unit's Cmd28
     assert(non_nasa_identification("c8") == nullptr);
+
+    // Software versions. The values are logged ones (the frames around them are built): the
+    // indoor units of the multi split send 93 4a 82 08 in Cmd21 sub-page 0, its outdoor unit
+    // 82 00 93 14 on page 1 of CmdF8
+    assert(non_nasa_identification("01")->software == "");
+    feed(target, "3201c82103000040934a8208f834");
+    assert(non_nasa_identification("01")->software == "934A of 2018-02-01, revision 0");
+    feed(target, "32c800f801820093140050016534");
+    assert(non_nasa_identification("c8")->software == "2080A of 2019-03-14");
+    {
+        bool indoor = false, outdoor = false;
+        for (const auto &line : non_nasa_identification_report())
+        {
+            indoor = indoor || (line.find("Unit 01: ") == 0 && line.find("software 934A of 2018-02-01") != string::npos);
+            outdoor = outdoor || (line.find("Unit c8: ") == 0 && line.find("software 2080A of 2019-03-14") != string::npos);
+        }
+        assert(indoor && outdoor);
+    }
+    // Page 2 of a single split (logged): the date field holds no date there, nothing is kept
+    feed(target, "32c800f80278a0a007007b172134");
+    assert(non_nasa_identification("c8")->inverter_software == "");
+
+    // A year digit above 9 (frames from a log of an AJ036JCJ5CH/AA): counted from 2010 like the others
+    feed(target, "32c800f8014881eb260010012434");
+    assert(non_nasa_identification("c8")->software == "1160B of 2024-11-26");
+    feed(target, "32c800f8025850dc2600ea230934");
+    assert(non_nasa_identification("c8")->inverter_software == "1413A of 2023-12-26");
 }
 
 int main(int argc, char *argv[])

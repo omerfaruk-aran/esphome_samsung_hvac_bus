@@ -28,6 +28,7 @@ namespace esphome
         NonNasaPowerSource non_nasa_power_source = NonNasaPowerSource::Auto;
         NonNasaPowerSplit non_nasa_power_split = NonNasaPowerSplit::Off;
         float non_nasa_mains_voltage = 230.0f;
+        bool non_nasa_mains_voltage_auto = false;
         bool non_nasa_energy_counter = false;
 
         ProtocolProcessing protocol_processing = ProtocolProcessing::Auto;

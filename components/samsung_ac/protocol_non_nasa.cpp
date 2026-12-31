@@ -141,6 +141,66 @@ namespace esphome
         // not a reading. Anything below this is taken as "not reported".
         const float CMDF3_MIN_VOLTAGE_V = 100.0f;
 
+        // Experimental 230 V mains estimate from DC link readings (two tested systems).
+        // Average valid readings over five minutes. Never use a stale/implausible estimate
+        // for power; a missing measurement falls back to the configured fixed voltage.
+        struct MainsEstimate
+        {
+            float voltage_v = 0; // 0 until the first valid reading
+            float current_a = 0; // last CmdF3 current, tells whether the compressor runs
+            uint32_t at = 0;
+            uint32_t current_at = 0;
+            bool current_seen = false;
+        };
+        const float DC_LINK_PER_MAINS_STOPPED = 1.35f;
+        const float DC_LINK_PER_MAINS_RUNNING = 1.30f;
+        const float DC_LINK_RUNNING_FROM_A = 0.5f;
+        const float DC_LINK_MIN_V = 200.0f;
+        const float DC_LINK_MAX_V = 420.0f;
+        const float AUTO_MAINS_MIN_V = 180.0f;
+        const float AUTO_MAINS_MAX_V = 280.0f;
+        const uint32_t MAINS_AVERAGE_MS = 300000;
+        std::map<std::string, MainsEstimate> mains_estimates_;
+
+        static bool mains_estimate_fresh(const MainsEstimate &estimate, uint32_t now)
+        {
+            return estimate.voltage_v > 0 && (uint32_t)(now - estimate.at) < MAINS_AVERAGE_MS;
+        }
+
+        static void dc_link_reading(const std::string &address, float dc_link_v, uint32_t now)
+        {
+            if (!non_nasa_mains_voltage_auto || dc_link_v < DC_LINK_MIN_V || dc_link_v > DC_LINK_MAX_V)
+                return;
+            auto it = mains_estimates_.find(address);
+            if (it == mains_estimates_.end() || !it->second.current_seen ||
+                (uint32_t)(now - it->second.current_at) >= MAINS_AVERAGE_MS)
+                return; // CmdF4 cannot infer the compressor state from stale CmdF3 current
+            MainsEstimate &estimate = it->second;
+            const float mains = dc_link_v / (estimate.current_a >= DC_LINK_RUNNING_FROM_A ? DC_LINK_PER_MAINS_RUNNING
+                                                                                         : DC_LINK_PER_MAINS_STOPPED);
+            if (mains < AUTO_MAINS_MIN_V || mains > AUTO_MAINS_MAX_V)
+                return;
+            if (!mains_estimate_fresh(estimate, now))
+                estimate.voltage_v = mains;
+            else
+            {
+                const float share = (float)(uint32_t)(now - estimate.at) / MAINS_AVERAGE_MS;
+                estimate.voltage_v += (mains - estimate.voltage_v) * share;
+            }
+            estimate.at = now;
+        }
+
+        static float mains_voltage(const std::string &address, uint32_t now)
+        {
+            if (non_nasa_mains_voltage_auto)
+            {
+                auto it = mains_estimates_.find(address);
+                if (it != mains_estimates_.end() && mains_estimate_fresh(it->second, now))
+                    return it->second.voltage_v;
+            }
+            return non_nasa_mains_voltage;
+        }
+
         // Readings below are inferred from logs of an AJ080RCJ4EG multi split with four
         // AR09RXWXCWKNEU indoor units and of an AR12RXWXCWKNEU single split. They are published as
         // custom sensors under the number (command << 8) | byte, like the CmdF0 readings; paged
@@ -1003,8 +1063,13 @@ namespace esphome
                 command20.pipe_in = Temperature::decode(data[6]);
                 command20.wind_direction = (NonNasaWindDirection)((data[7]) >> 3);
                 command20.fanspeed = (NonNasaFanspeed)((data[7] & 0b00000111));
-                command20.mode = (NonNasaMode)(data[8] & 0b00111111);
+                // Bit 0x10 of this byte is a defrost flag in the definitions of the service software,
+                // not a part of the mode
+                command20.mode = (NonNasaMode)(data[8] & 0b00101111);
+                command20.defrost = data[8] & 0b00010000;
                 command20.power = data[8] & 0b10000000;
+                command20.thermo_on = data[9] & 0b00001100;
+                command20.error_mask = data[10];
                 // Inferred from logs of AR09RXWXCWKNEU units: set on units that show the filter sign,
                 // cleared by "filter reset" on the remote. The wired remote protocol has the same bit.
                 command20.filter_warning = data[9] & 0b00010000;
@@ -1108,6 +1173,8 @@ namespace esphome
                 commandF0.inverter_target_frequency_hz = data[6];
                 commandF0.inverter_current_frequency_hz = data[7];
                 commandF0.outdoor_unit_bldc_fan = data[8] & 0b00000011;
+                commandF0.outdoor_unit_fan_rpm = (uint16_t)data[8] * 10;
+                commandF0.outdoor_unit_four_way_valve = data[9] & 0b01000000;
                 // 16 bit, the number the indoor unit displays after the E: 0x022a = 554 was logged
                 // while an AR12RXWXCWKNEU showed E554. Byte 10 alone would read 2.
                 // With byte 11 zero the value stays what it was before, byte 10 alone, in case a unit
@@ -1129,6 +1196,7 @@ namespace esphome
             case NonNasaCommand::CmdF3:
                 commandF3.inverter_max_frequency_hz = data[4];
                 commandF3.inverter_total_capacity_requirement_kw = (float)data[5] / 10;
+                commandF3.operating_state = data[6] & 0b00011111;
                 commandF3.inverter_current_a = (float)data[8] / 10;
                 commandF3.inverter_voltage_v = (float)data[9] * 2;
                 // An estimate: the current times the configured mains voltage, times the share of it
@@ -1419,6 +1487,37 @@ namespace esphome
         };
         static std::map<std::string, IdentificationState> identifications_;
 
+        std::vector<std::string> non_nasa_identification_report()
+        {
+            std::vector<std::string> report;
+            for (const auto &pair : identifications_)
+            {
+                const NonNasaIdentification &unit = pair.second.identification;
+                std::string line;
+                const auto add = [&line](const std::string &part)
+                {
+                    line += line.empty() ? "" : ", ";
+                    line += part;
+                };
+                if (!unit.option_codes[0].empty())
+                    add("product option code " + unit.option_codes[0]);
+                if (!std::isnan(unit.rated_cooling_kw) && !std::isnan(unit.rated_heating_kw))
+                {
+                    char capacity[60];
+                    snprintf(capacity, sizeof(capacity), "%.1f kW cooling, %.1f kW heating", unit.rated_cooling_kw,
+                             unit.rated_heating_kw);
+                    add(capacity);
+                }
+                if (!unit.software.empty())
+                    add("software " + unit.software);
+                if (!unit.inverter_software.empty())
+                    add("inverter software " + unit.inverter_software);
+                if (!line.empty())
+                    report.push_back("Unit " + pair.first + ": " + line);
+            }
+            return report;
+        }
+
         std::string non_nasa_option_code(const uint8_t *first_half, const uint8_t *second_half)
         {
             static const char DIGITS[] = "0123456789ABCDEF";
@@ -1450,8 +1549,61 @@ namespace esphome
             return found == identifications_.end() ? nullptr : &found->second.identification;
         }
 
+        // Software versions, laid out as the field definitions of the service software say.
+        // Indoor unit, Cmd21 sub-page 0 (byte 7, low 6 bits): bytes 8-9 database code, byte 10 year
+        // and month (a nibble each), byte 11 day (upper 5 bits) and revision (low 3 bits).
+        // Outdoor unit, CmdF8: byte 4 page (1 main processor, 2 inverter processor), bytes 5-6
+        // database code (12 bits) and a revision letter (0 = A), byte 7 year and month, byte 8 day
+        // as two digits. The year is a single digit, taken as 201x.
+        static const NonNasaCommand CMD_INDOOR_INFORMATION = static_cast<NonNasaCommand>(0x21);
+
+        static std::string software_date(uint8_t year, uint8_t month, uint8_t day)
+        {
+            // The year is one hex digit counted from 2010: 7 and 9 on units built in 2017 and 2019,
+            // d and e in a log of a unit installed in 2025
+            if (month < 1 || month > 12 || day < 1 || day > 31)
+                return ""; // not a date: the field holds something else on this unit
+            char text[16];
+            snprintf(text, sizeof(text), "%04d-%02d-%02d", 2010 + year, month, day);
+            return text;
+        }
+
+        static void read_software(const NonNasaDataPacket &packet)
+        {
+            const uint8_t *data = packet.commandRaw.data; // data[i] is frame byte i + 4
+            const AddressType type = get_address_type(packet.src);
+            char text[40];
+            if (packet.cmd == CMD_INDOOR_INFORMATION && type == AddressType::Indoor && (data[3] & 0x3f) == 0)
+            {
+                const std::string date = software_date(data[6] >> 4, data[6] & 0x0f, data[7] >> 3);
+                if (date.empty())
+                    return;
+                snprintf(text, sizeof(text), "%02X%02X of %s, revision %d", data[4], data[5], date.c_str(), data[7] & 0x07);
+                std::string &known = identifications_[packet.src].identification.software;
+                if (known == text)
+                    return;
+                known = text;
+                LOGI("Indoor unit %s: software %s", packet.src.c_str(), text);
+            }
+            else if (packet.cmd == NonNasaCommand::CmdF8 && type == AddressType::Outdoor && (data[0] == 1 || data[0] == 2))
+            {
+                const uint8_t day_tens = data[4] >> 4, day_ones = data[4] & 0x0f;
+                const std::string date = day_tens > 9 || day_ones > 9 ? "" : software_date(data[3] >> 4, data[3] & 0x0f, day_tens * 10 + day_ones);
+                if (date.empty())
+                    return;
+                snprintf(text, sizeof(text), "%d%c of %s", (data[1] << 4) | (data[2] >> 4), 'A' + (data[2] & 0x0f), date.c_str());
+                NonNasaIdentification &identification = identifications_[packet.src].identification;
+                std::string &known = data[0] == 1 ? identification.software : identification.inverter_software;
+                if (known == text)
+                    return;
+                known = text;
+                LOGI("Outdoor unit %s: %s software %s", packet.src.c_str(), data[0] == 1 ? "main" : "inverter", text);
+            }
+        }
+
         static void read_identification(const NonNasaDataPacket &packet)
         {
+            read_software(packet);
             if (packet.cmd != CMD_IDENTIFICATION || get_address_type(packet.src) != AddressType::Indoor)
                 return;
 
@@ -1693,6 +1845,11 @@ namespace esphome
                 // Filter warning, published under the message number of the NASA filter warning so
                 // that the filter_warning binary sensor serves both protocols
                 target->set_custom_sensor(nonpacket_.src, 0x4027, nonpacket_.command20.filter_warning ? 1.0f : 0.0f);
+                // From the definitions of the service software: defrost flag, the unit asks the
+                // compressor to run for it, and the faults of the indoor unit as a bit mask
+                target->set_custom_sensor(nonpacket_.src, 0x2008, nonpacket_.command20.defrost ? 1.0f : 0.0f);
+                target->set_custom_sensor(nonpacket_.src, 0x2009, nonpacket_.command20.thermo_on ? 1.0f : 0.0f);
+                target->set_custom_sensor(nonpacket_.src, 0x200A, (float)nonpacket_.command20.error_mask);
 
                 if (!pending_control_message)
                 {
@@ -1887,7 +2044,10 @@ namespace esphome
                 auto wanted = voltage_from_cmdf4_.find(nonpacket_.src);
                 const uint8_t raw_voltage = nonpacket_.commandRaw.data[6 - 4];
                 if (wanted != voltage_from_cmdf4_.end() && wanted->second && raw_voltage > 0)
+                {
                     target->set_outdoor_voltage(nonpacket_.src, (float)raw_voltage * 2);
+                    dc_link_reading(nonpacket_.src, (float)raw_voltage * 2, millis());
+                }
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdC0)
             {
@@ -1951,10 +2111,29 @@ namespace esphome
                         target->set_outdoor_voltage(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v);
                 }
                 voltage_from_cmdf4_[nonpacket_.src] = !cmd8d_reports && nonpacket_.commandF3.inverter_voltage_v < CMDF3_MIN_VOLTAGE_V;
+                // The DC link voltage tells the mains voltage, whichever message supplies the
+                // voltage sensor
+                if (non_nasa_mains_voltage_auto)
+                {
+                    MainsEstimate &estimate = mains_estimates_[nonpacket_.src];
+                    estimate.current_a = nonpacket_.commandF3.inverter_current_a;
+                    estimate.current_at = now;
+                    estimate.current_seen = true;
+                    dc_link_reading(nonpacket_.src, nonpacket_.commandF3.inverter_voltage_v, now);
+                    if (estimate.voltage_v > 0)
+                        target->set_custom_sensor(nonpacket_.src, 0xF3F0,
+                            mains_estimate_fresh(estimate, now) ? estimate.voltage_v : NAN);
+                }
+                // Operating state of the outdoor unit as a number (multi split families)
+                target->set_custom_sensor(nonpacket_.src, 0xF306, (float)nonpacket_.commandF3.operating_state);
                 // Capacity that all indoor units together ask for, in the unit of Cmd40 byte 9
                 target->set_custom_sensor(nonpacket_.src, 0xF305, nonpacket_.commandF3.inverter_total_capacity_requirement_kw * 10.0f);
                 if (active)
-                    publish_power_and_energy(target, nonpacket_.src, nonpacket_.commandF3.inverter_power_w, now);
+                {
+                    // The decoded power is for the configured voltage; scale it to the one in use
+                    const float power_w = nonpacket_.commandF3.inverter_power_w * mains_voltage(nonpacket_.src, now) / non_nasa_mains_voltage;
+                    publish_power_and_energy(target, nonpacket_.src, power_w, now);
+                }
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdF0)
             {
@@ -1973,7 +2152,11 @@ namespace esphome
                 target->set_custom_sensor(nonpacket_.src, 0xF006, (float)nonpacket_.commandF0.inverter_target_frequency_hz);
                 target->set_custom_sensor(nonpacket_.src, 0xF007, (float)nonpacket_.commandF0.inverter_current_frequency_hz);
                 target->set_custom_sensor(nonpacket_.src, 0xF004, nonpacket_.commandF0.outdoor_unit_defrost_control ? 1.0f : 0.0f);
+                // Speed of the outdoor fan in rpm (the byte counts tens of rpm)
                 target->set_custom_sensor(nonpacket_.src, 0xF008, (float)nonpacket_.commandF0.outdoor_unit_bldc_fan);
+                // Preserve the historical flag; RPM gets a separate synthetic message number.
+                target->set_custom_sensor(nonpacket_.src, 0xF0F0, (float)nonpacket_.commandF0.outdoor_unit_fan_rpm);
+                target->set_custom_sensor(nonpacket_.src, 0xF009, nonpacket_.commandF0.outdoor_unit_four_way_valve ? 1.0f : 0.0f);
             }
             else if (nonpacket_.cmd == NonNasaCommand::CmdC6)
             {
