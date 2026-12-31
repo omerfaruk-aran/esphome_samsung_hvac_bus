@@ -105,6 +105,12 @@ static void test_identification()
     // Page 2 of a single split (logged): the date field holds no date there, nothing is kept
     feed(target, "32c800f80278a0a007007b172134");
     assert(non_nasa_identification("c8")->inverter_software == "");
+
+    // A year digit above 9 (frames from a log of an AJ036JCJ5CH/AA): counted from 2010 like the others
+    feed(target, "32c800f8014881eb260010012434");
+    assert(non_nasa_identification("c8")->software == "1160B of 2024-11-26");
+    feed(target, "32c800f8025850dc2600ea230934");
+    assert(non_nasa_identification("c8")->inverter_software == "1413A of 2023-12-26");
 }
 
 int main(int argc, char *argv[])

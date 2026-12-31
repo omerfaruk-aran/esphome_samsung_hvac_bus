@@ -87,7 +87,7 @@ All *inferred*:
 |-----|------|---------|
 | `12` | `cc` | Three 16-bit valve positions in steps: expansion valves C, D and E. The first two show the same numbers as C and D in `f1`, a few seconds earlier (52, 238, 425, 480 while valve C initialised); the third is the valve of `f2`. So this board drives those three valves; A and B are on the main board. `0x2000` is added to a value while that valve is initialised (closed, then reopened), one valve after the other. |
 | `12` | `c8` | The positions the main board asks for, in the same order: 480 480 480 at rest, 80 80 0 while heating, `ff` in all bytes once after each stop. |
-| `16` | `cc` | Four 16-bit temperatures in 0.1 °C. |
+| `16` | `cc` | Four 16-bit temperatures in 0.1 °C. A unit set to Fahrenheit seems to send them in 0.1 °F: an AJ036JCJ5CH/AA at rest showed 472 to 495 in `16` and `17` with 11 °C outside (8.5 to 9.7 °C if read as °F). One log; the component reads them as °C. |
 | `17`, `18` | `cc` | Four more: `17` bytes 6 to 11 and `18` bytes 4-5 (`fe0c` = no sensor in the other places). Two temperatures per port: the main board repeats all eight in `0f` and `10` as pairs, one of `17`/`18` with one of `16`. While heating at full load the `16` values were 52 to 67 °C and the `17`/`18` values 42 to 46 °C, next to 44 to 47 °C on the indoor pipes, which fits the gas pipe (`16`) and the liquid pipe (`17`/`18`) of each port. Order, from the pairs and from the liquid pipe that fell fastest after one indoor unit stopped heating: port A = `18` bytes 4-5 with `16` bytes 10-11, B = `17` bytes 10-11 with `16` bytes 8-9, C = `17` bytes 8-9 with `16` bytes 6-7, D = `17` bytes 6-7 with `16` bytes 4-5. Ports A, B and D are backed by such an event (units 00, 01 and 03 stopped in turn, about 11 to 15 °C in 75 s), port C follows by elimination. |
 | `0f`, `10` | `c8` | The eight temperatures above in whole degrees + 55, in bytes 5, 7, 9 and 11: `0f` = liquid A, gas A, liquid B, gas B; `10` = liquid C, gas C, liquid D, gas D. |
 | `19` | `c8` | Byte 9 follows the current of `f3` in 0.1 A while it rises (31 to 67 matched it at ten points) and keeps its highest value when the current falls: probably the peak current since the start. 0 while stopped. Byte 4 is `40` in the messages that carry it and `41` in the others. |
@@ -105,6 +105,7 @@ actually sends, and does not guess a protocol version from the model. What has b
 | Units the first decoder was written for | `8d` | `8d` | `8d` | power | not known | |
 | Multi split AJ080RCJ4EG, 4 x AR09RXWXCWKNEU | `a5` | `f3` byte 8 | `f3` byte 9 | not sent | stays 0 | board `cc` with port temperatures |
 | Single split AR12RXWXCWKNEU / AR12RXWXCWKX | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is 0) | temperatures | counts | one valve in `f1` |
+| Multi split AJ036JCJ5CH/AA, five ports, set to Fahrenheit (from one posted log) | not seen | `f3` byte 8 | `f3` byte 9 | not seen | not seen | board `cc`; set temperature in °F; valves rest at 480 steps, not 80; capacity codes 35 and 45 in `40` |
 | Single split AR09NXWSAURNEU (reported) | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is 0) | temperatures | counts | no humidity in `24`; filter reset confirmed |
 | Single split, outdoor RC071DHXEA, indoor 7.1 kW (reported) | estimate from `f3` | `f3` byte 8 | `f4` byte 6 (`f3` byte 9 is a flag: 0 in standby, 1 while the inverter is powered) | temperatures | 0 in a short run | `2f` carries the same pipe temperature twice; no humidity in `24`; inverter disconnected in standby |
 
@@ -183,9 +184,10 @@ Outdoor unit c8: main software 2080A of 2019-03-14
 ```
 
 The software lines follow the field definitions of the service software (`21` sub-page 0 of an
-indoor unit, `f8` pages 1 and 2 of an outdoor unit). The year is a single digit on the bus and is
-taken as 201x; a field that does not read as a date is not logged (the inverter page of the two
-systems above).
+indoor unit, `f8` pages 1 and 2 of an outdoor unit). The year is one hex digit on the bus and is
+counted from 2010: 7 and 9 on units built in 2017 and 2019, `d` and `e` (2023, 2024) in a log of an
+AJ036JCJ5CH/AA posted in 2025. A field that does not read as a date is not logged (the inverter
+page of the two systems above).
 
 Nothing is published to Home Assistant. *Inferred* from the logs, apart from the product option
 code, which the service manual confirms.
@@ -305,7 +307,7 @@ Temperatures written as "minus 55" are one byte holding the temperature in °C p
 
 | Byte | Field | Status |
 |---|---|---|
-| 4 | bit `80`: the unit is set to Fahrenheit; low 7 bits: set temperature, minus 55 | seen (Celsius only) |
+| 4 | bit `80`: the unit is set to Fahrenheit; low 7 bits: set temperature, minus 55 in Celsius, as it is in Fahrenheit | seen: Celsius on our units; `c6` and `d6` (70 °F, 86 °F) in a log of an AJ036JCJ5CH/AA, where room and pipe temperatures in bytes 5 to 7 stay in Celsius |
 | 5 | room temperature, minus 55 | seen |
 | 6 | indoor coil inlet, minus 55 | seen |
 | 7 | upper 5 bits: swing, 26 vertical, 27 horizontal, 28 both, 31 stopped; low 3 bits: fan, 0 auto, 2 low, 4 middle, 5 high, 6 "fresh" (natural wind) | seen |

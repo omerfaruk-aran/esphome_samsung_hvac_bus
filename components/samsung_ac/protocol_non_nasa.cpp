@@ -1554,7 +1554,9 @@ namespace esphome
 
         static std::string software_date(uint8_t year, uint8_t month, uint8_t day)
         {
-            if (year > 9 || month < 1 || month > 12 || day < 1 || day > 31)
+            // The year is one hex digit counted from 2010: 7 and 9 on units built in 2017 and 2019,
+            // d and e in a log of a unit installed in 2025
+            if (month < 1 || month > 12 || day < 1 || day > 31)
                 return ""; // not a date: the field holds something else on this unit
             char text[16];
             snprintf(text, sizeof(text), "%04d-%02d-%02d", 2010 + year, month, day);
