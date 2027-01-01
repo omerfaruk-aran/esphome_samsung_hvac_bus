@@ -10,6 +10,12 @@ This page contains helpful troubleshooting tips for resolving common issues that
 - **Test with Reversed F1/F2 Connections**  
   If communication is not working, try swapping the F1 and F2 connections to see if it resolves the issue.
 
+### NASA: no frames received at the outdoor connection
+
+For the AJ052TXJ3KG/EU, [issue #364](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/364#issuecomment-8280808040) reports successful passive reception at an indoor unit's F1/F2 using a different RS485 adapter and no MIM-B19N. This does not prove that the original installation or active control works. Check that the adapter is suitable for 3.3 V logic and releases the bus when idle; an automatic-direction adapter that remains in transmit mode can prevent reception. Consult the hardware documentation rather than assuming a particular bias or pull-up is suitable for every adapter. F1/F2 is the HVAC bus, not the Modbus A/B interface.
+
+If a qualified technician confirms the installation's indoor F1/F2 connection is suitable, it can be an alternative reception point. Isolate power to the entire HVAC system before opening equipment or changing connections. Start by confirming passive reception and discovered addresses. Remove serial numbers, MAC addresses and other identifiers from shared logs.
+
 ### Baud Rate Mismatch
 
 - **Adjust the Baud Rate**  
@@ -95,6 +101,14 @@ The fields do not establish which loads are included, the power averaging interv
 `0x4027` matches the filter warning on documented models. `0x4060` preset names depend on the model and controller.
 
 For the source of the decoded values, see the [NASA protocol notes](nasa/samsung_nasa_protocol.md) and the [S-NET Pro 2 message dictionary](https://github.com/pantherale0/pysamsungnasa/blob/931280c03c37c15144d6952035462eb77d7be302/info/snet/NASA.ptc).
+
+### NASA: unexpectedly high or low electrical power readings
+
+The NASA `outdoor_instantaneous_power` sensor publishes the reported `0x8413` value in W; the integration does not calculate it from voltage and current. `outdoor_cumulative_energy` interprets `0x8414` as Wh and applies the default 0.001 multiplier for kWh. Home Assistant may display power in kW without changing the underlying measurement. The default current sensor (`0x8217`, CT1) is labelled compressor 1 current in the protocol dictionary; it is not established as the total AC supply current for every model. The default voltage (`0x24FC`) is not established as the corresponding line voltage for every model. In particular, a single-phase voltage × current × assumed power factor calculation is not a reliable reference for all VRF systems.
+
+If values appear inconsistent (see [issue #465](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/465)), first check the sensor units and any custom message IDs or filters. Collect a short [NASA diagnostics](#live-nasa-diagnostics) capture at two stable operating loads with timestamps and the relevant outdoor address. Capture `0x8411`–`0x8416`, `0x8217`, `0x24FC`, `0x82DB` and `0x823B` if present. Enable raw logging temporarily if fields are omitted from diagnostics. Compare the power readings and change in cumulative energy over the same interval with a suitable external meter if available. Remove identifying information before sharing logs.
+
+Do not apply a universal correction factor based only on the current and voltage readings. A model-specific scaling issue remains possible, but needs bus data and a reliable reference measurement before changing the default mapping or units.
 
 ### NASA Service Telemetry in Home Assistant
 

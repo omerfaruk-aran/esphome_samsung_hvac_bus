@@ -644,6 +644,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#nasa-no-frames-received-at-the-outdoor-connection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NASA: no frames received at the outdoor connection
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#baud-rate-mismatch" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -723,6 +734,17 @@
         
       </ul>
     </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nasa-unexpectedly-high-or-low-electrical-power-readings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NASA: unexpectedly high or low electrical power readings
+      
+    </span>
+  </a>
   
 </li>
         
@@ -1213,6 +1235,9 @@
   If communication is not working, try swapping the F1 and F2 connections to see if it resolves the issue.</p>
 </li>
 </ul>
+<h3 id="nasa-no-frames-received-at-the-outdoor-connection">NASA: no frames received at the outdoor connection<a class="headerlink" href="#nasa-no-frames-received-at-the-outdoor-connection" title="Permanent link">&para;</a></h3>
+<p>For the AJ052TXJ3KG/EU, <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/364#issuecomment-8280808040">issue #364</a> reports successful passive reception at an indoor unit's F1/F2 using a different RS485 adapter and no MIM-B19N. This does not prove that the original installation or active control works. Check that the adapter is suitable for 3.3 V logic and releases the bus when idle; an automatic-direction adapter that remains in transmit mode can prevent reception. Consult the hardware documentation rather than assuming a particular bias or pull-up is suitable for every adapter. F1/F2 is the HVAC bus, not the Modbus A/B interface.</p>
+<p>If a qualified technician confirms the installation's indoor F1/F2 connection is suitable, it can be an alternative reception point. Isolate power to the entire HVAC system before opening equipment or changing connections. Start by confirming passive reception and discovered addresses. Remove serial numbers, MAC addresses and other identifiers from shared logs.</p>
 <h3 id="baud-rate-mismatch">Baud Rate Mismatch<a class="headerlink" href="#baud-rate-mismatch" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Adjust the Baud Rate</strong><br />
@@ -1283,6 +1308,10 @@ Field availability and meaning can vary by model. Do not infer refrigerant charg
 The fields do not establish which loads are included, the power averaging interval, or the energy counter reset policy.
 <code>0x4027</code> matches the filter warning on documented models. <code>0x4060</code> preset names depend on the model and controller.</p>
 <p>For the source of the decoded values, see the <a href="../nasa/samsung_nasa_protocol/">NASA protocol notes</a> and the <a href="https://github.com/pantherale0/pysamsungnasa/blob/931280c03c37c15144d6952035462eb77d7be302/info/snet/NASA.ptc">S-NET Pro 2 message dictionary</a>.</p>
+<h3 id="nasa-unexpectedly-high-or-low-electrical-power-readings">NASA: unexpectedly high or low electrical power readings<a class="headerlink" href="#nasa-unexpectedly-high-or-low-electrical-power-readings" title="Permanent link">&para;</a></h3>
+<p>The NASA <code>outdoor_instantaneous_power</code> sensor publishes the reported <code>0x8413</code> value in W; the integration does not calculate it from voltage and current. <code>outdoor_cumulative_energy</code> interprets <code>0x8414</code> as Wh and applies the default 0.001 multiplier for kWh. Home Assistant may display power in kW without changing the underlying measurement. The default current sensor (<code>0x8217</code>, CT1) is labelled compressor 1 current in the protocol dictionary; it is not established as the total AC supply current for every model. The default voltage (<code>0x24FC</code>) is not established as the corresponding line voltage for every model. In particular, a single-phase voltage × current × assumed power factor calculation is not a reliable reference for all VRF systems.</p>
+<p>If values appear inconsistent (see <a href="https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/465">issue #465</a>), first check the sensor units and any custom message IDs or filters. Collect a short <a href="#live-nasa-diagnostics">NASA diagnostics</a> capture at two stable operating loads with timestamps and the relevant outdoor address. Capture <code>0x8411</code>–<code>0x8416</code>, <code>0x8217</code>, <code>0x24FC</code>, <code>0x82DB</code> and <code>0x823B</code> if present. Enable raw logging temporarily if fields are omitted from diagnostics. Compare the power readings and change in cumulative energy over the same interval with a suitable external meter if available. Remove identifying information before sharing logs.</p>
+<p>Do not apply a universal correction factor based only on the current and voltage readings. A model-specific scaling issue remains possible, but needs bus data and a reliable reference measurement before changing the default mapping or units.</p>
 <h3 id="nasa-service-telemetry-in-home-assistant">NASA Service Telemetry in Home Assistant<a class="headerlink" href="#nasa-service-telemetry-in-home-assistant" title="Permanent link">&para;</a></h3>
 <p>Set <code>samsung_ac.telemetry: true</code> in your existing YAML to add these read-only diagnostic entities for configured NASA indoor and outdoor addresses.
 This works with <code>debug_log_diagnostics</code> off and sends no queries.

@@ -33,6 +33,10 @@ The following Samsung units have been confirmed to work with the NASA protocol:
 - AM040BXMDEH/EU (DVM S Eco HP outdoor) with AM056NN1DEHEU and AM022NN1PEHEU 1-way cassettes and an AM022TNVDKH/EU NeoForte wall unit
 - AE120MXTPEH (EHS TDM Plus outdoor) with AE260TNWTEH ClimateHub (DHW + underfloor heating) and AE028TNXDEH, AE036TNXDEH and AE056TNXDEH wall units
 
+#### NASA: community-reported passive reception (control not yet verified)
+
+- **AJ052TXJ3KG/EU** with two AR60F12C1AWNEU and one AR60F09C1AWNEU indoor units. In [issue #364](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/364#issuecomment-8280808040), a user reported receiving 499 checksum-valid NASA frames in about 3.5 minutes using ESP32-H2 and an M5Stack ATOMIC RS485 Base (A131), 9600 baud, 8E1, connected at one indoor unit's F1/F2 terminals. Outdoor address `10.00.00` and three indoor addresses `20.00.00`–`20.00.02` were discovered; power state and setpoint changes were observed. The reported system had no MIM-B19N Modbus interface. Raw capture and active control have not yet been independently verified; this is not a confirmation for all installations or adapter combinations.
+
 ### NonNASA Protocol
 
 The following Samsung units have been confirmed to work with the NonNASA protocol:

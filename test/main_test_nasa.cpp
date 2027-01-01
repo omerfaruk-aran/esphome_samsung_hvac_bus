@@ -646,6 +646,46 @@ void test_nasa_cumulative_energy()
     assert(abs(target.last_set_outdoor_cumulative_energy_value - 5000.0f) < 0.01f);
 }
 
+// Synthetic regression for #465: these are constructed values, not a VRF capture.
+// Verify that the NASA decoder does not derive power from current/voltage or
+// rescale the unit-reported power. YAML sensor filters are applied separately.
+void test_nasa_reported_electrical_values()
+{
+    std::cout << "test_nasa_reported_electrical_values" << std::endl;
+
+    DebugTarget target;
+    Packet packet;
+    packet.sa = Address::parse("10.01.00");
+    packet.da = Address::parse("ff.ff.ff");
+    packet.command.packetInformation = true;
+    packet.command.protocolVersion = 2;
+    packet.command.packetType = PacketType::Normal;
+    packet.command.dataType = DataType::Notification;
+    packet.command.packetNumber = 13;
+
+    // The LongVariable encoder writes little-endian, while the receiver reads
+    // big-endian, so use byte-reversed constants to construct the wire values.
+    MessageSet current(MessageNumber::VAR_OUT_SENSOR_CT1);
+    current.value = 64;  // raw CT1; sensor filter converts this to 6.4 A
+    MessageSet voltage(MessageNumber::LVAR_NM_OUT_SENSOR_VOLTAGE);
+    voltage.value = 0xC8010000;  // raw 456
+    MessageSet power(MessageNumber::LVAR_OUT_CONTROL_WATTMETER_1W_1MIN_SUM);
+    power.value = 0xC4600000;  // raw 24772
+    MessageSet energy(MessageNumber::LVAR_OUT_CONTROL_WATTMETER_ALL_UNIT_ACCUM);
+    energy.value = 0x40E20100;  // raw 123456
+    packet.messages = {current, voltage, power, energy};
+    test_process_data(bytes_to_hex(packet.encode()), target);
+
+    assert(target.last_set_outdoor_current_address == "10.01.00");
+    assert(target.last_set_outdoor_current_value == 64.0f);
+    assert(target.last_set_outdoor_voltage_address == "10.01.00");
+    assert(target.last_set_outdoor_voltage_value == 456.0f);
+    assert(target.last_set_outdoor_instantaneous_power_address == "10.01.00");
+    assert(target.last_set_outdoor_instantaneous_power_value == 24772.0f);
+    assert(target.last_set_outdoor_cumulative_energy_address == "10.01.00");
+    assert(target.last_set_outdoor_cumulative_energy_value == 123456.0f);
+}
+
 void test_nasa_automatic_cleaning()
 {
     std::cout << "test_nasa_automatic_cleaning" << std::endl;
@@ -1675,6 +1715,7 @@ int main(int argc, char *argv[])
     // NASA energy/power sensor tests
     test_nasa_instantaneous_power();
     test_nasa_cumulative_energy();
+    test_nasa_reported_electrical_values();
     
     // NASA control tests (water heater, automatic cleaning, alt mode, swing)
     test_nasa_automatic_cleaning();
