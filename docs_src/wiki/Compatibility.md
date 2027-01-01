@@ -33,9 +33,11 @@ The following Samsung units have been confirmed to work with the NASA protocol:
 - AM040BXMDEH/EU (DVM S Eco HP outdoor) with AM056NN1DEHEU and AM022NN1PEHEU 1-way cassettes and an AM022TNVDKH/EU NeoForte wall unit
 - AE120MXTPEH (EHS TDM Plus outdoor) with AE260TNWTEH ClimateHub (DHW + underfloor heating) and AE028TNXDEH, AE036TNXDEH and AE056TNXDEH wall units
 
+- **AJ052TXJ3KG/EU** with two AR60F12C1AWNEU and one AR60F09C1AWNEU indoor units ([community test, issue #364](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/364#issuecomment-8287368742)). On/off, target temperature and reported-state feedback were tested on all three indoor units; fan speed was tested on one unit and SmartThings updates were observed for two. Tested with ESP32-H2 and M5Stack ATOMIC RS485 Base (A131), 9600 baud, 8E1, connected at one indoor unit's F1/F2 terminals, without MIM-B19N. Outdoor address `10.00.00` and three indoor addresses `20.00.00`–`20.00.02` were discovered. Cooling, dry, swing, WindFree and long-term stability are not yet confirmed by this report. See the [contributor's setup and recordings](https://github.com/riemerio/samsung-windfree-ac-esp32/tree/c1d2396ecd687242277c14911e1f2470fd4227a7).
+
 #### NASA: community-reported passive reception (control not yet verified)
 
-- **AJ052TXJ3KG/EU** with two AR60F12C1AWNEU and one AR60F09C1AWNEU indoor units. In [issue #364](https://github.com/omerfaruk-aran/esphome_samsung_hvac_bus/issues/364#issuecomment-8280808040), a user reported receiving 499 checksum-valid NASA frames in about 3.5 minutes using ESP32-H2 and an M5Stack ATOMIC RS485 Base (A131), 9600 baud, 8E1, connected at one indoor unit's F1/F2 terminals. Outdoor address `10.00.00` and three indoor addresses `20.00.00`–`20.00.02` were discovered; power state and setpoint changes were observed. The reported system had no MIM-B19N Modbus interface. Raw capture and active control have not yet been independently verified; this is not a confirmation for all installations or adapter combinations.
+- **AJ040TXJ2KG** with two AR60F09C1AWNEU indoor units: the same contributor shared a 243-frame passive capture. The integration's replay tests accept it, along with all 499 frames from the AJ052TXJ3KG/EU recording. Active control through this integration has not been confirmed for the AJ040TXJ2KG in the cited report.
 
 ### NonNASA Protocol
 
