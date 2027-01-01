@@ -49,6 +49,31 @@ namespace
         assert(std::all_of(line.begin(), line.end(), [](unsigned char byte) { return byte >= 0x20 && byte <= 0x7E; }));
     }
 
+    void test_local_logger_formatting()
+    {
+        using Record = std::tuple<std::string, std::string, std::string>;
+        std::vector<Record> records;
+        auto previous = std::move(esphome::test_log_sink);
+        esphome::test_log_sink = [&](const char *level, const char *tag, const std::string &line)
+        {
+            records.emplace_back(level, tag, line);
+        };
+        ESP_LOGI("test", "plain text");
+        ESP_LOGD("test", "%s: %d%%", "load", 100);
+        ESP_LOGW("test", "%s", "literal %s and %n");
+        ESP_LOGE("test", "%s", "");
+        const std::vector<Record> expected = {
+            {"INFO", "test", "plain text"},
+            {"DEBUG", "test", "load: 100%"},
+            {"WARN", "test", "literal %s and %n"},
+            {"ERROR", "test", ""}
+        };
+        assert(records == expected);
+        esphome::test_log_sink = {};
+        ESP_LOGI("test", "%s", "logger stdout: literal %s and %n");
+        esphome::test_log_sink = std::move(previous);
+    }
+
     void test_scalar_contract()
     {
         const auto packet = make_packet();
@@ -998,6 +1023,7 @@ namespace
 
 int main()
 {
+    test_local_logger_formatting();
     test_scalar_contract();
     test_scalar_conversions_and_fallbacks();
     test_markers_are_per_code();

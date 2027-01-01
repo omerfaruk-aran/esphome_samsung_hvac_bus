@@ -9,7 +9,11 @@ on:
       - 'LICENSE'
       - 'CONTRIBUTING.md'
       - 'docs/model-checker/**'
-      - '.github/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/DISCUSSION_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/FUNDING.yml'
+  workflow_dispatch:
   pull_request:
     paths-ignore:
       - 'README.md'
@@ -19,14 +23,17 @@ on:
       - 'LICENSE'
       - 'CONTRIBUTING.md'
       - 'docs/model-checker/**'
-      - '.github/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/DISCUSSION_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/FUNDING.yml'
       
 jobs:
   framework-arduino:
     runs-on: ubuntu-latest     
     steps:
-    - uses: actions/checkout@v3
-    - uses: esphome/build-action@v7.0.0
+    - uses: actions/checkout@v7.0.1
+    - uses: esphome/build-action@v8.2.0
       id: esphome-build
       with:
         yaml-file: .github/conf_arduino.yml
@@ -34,8 +41,8 @@ jobs:
   framework-espidf:
     runs-on: ubuntu-latest     
     steps:
-    - uses: actions/checkout@v3
-    - uses: esphome/build-action@v7.0.0
+    - uses: actions/checkout@v7.0.1
+    - uses: esphome/build-action@v8.2.0
       id: esphome-build
       with:
         yaml-file: .github/conf_esp_idf.yml
@@ -43,8 +50,8 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
+    - uses: actions/checkout@v7.0.1
+    - uses: actions/setup-python@v7.1.0
       with:
         python-version: '3.12'
     - name: Install ESPHome
