@@ -1068,6 +1068,104 @@ static void lukas_supervised_log_transactions()
     assert(writes == 56 && readbacks == 54 && strict_matches == 51 && releases == 6);
 }
 
+static void andreas_release_log_transactions()
+{
+    // Andreas's separate YAML sender sent three releases regardless of Responses.
+    // Replay only the two published excerpts, without inventing the third write.
+    ifstream input("test/fixtures/external_temperature/andreas/release_20270101.tsv");
+    assert(input.good());
+    string address, first_tx_hex, first_rx_hex, report_hex, second_tx_hex, second_rx_hex;
+    int first_rx_ms, report_ms, second_tx_ms, second_rx_ms, held, restored;
+    unsigned excerpts = 0, frames = 0;
+    while (input >> address >> first_tx_hex >> first_rx_ms >> first_rx_hex >> report_ms >> report_hex
+                 >> second_tx_ms >> second_tx_hex >> second_rx_ms >> second_rx_hex >> held >> restored)
+    {
+        ++excerpts;
+        assert(address == "20.00.00" || address == "20.00.01");
+        auto first_tx = raw_packet(first_tx_hex.c_str());
+        auto first_rx = raw_packet(first_rx_hex.c_str());
+        auto second_tx = raw_packet(second_tx_hex.c_str());
+        auto second_rx = raw_packet(second_rx_hex.c_str());
+        frames += 4;
+        auto check_exchange = [&](Packet &tx, Packet &rx, int value) {
+            assert(tx.sa.to_string() == "50.00.00" && tx.da.to_string() == address);
+            assert(tx.command.dataType == DataType::Write && tx.messages.size() == 1);
+            assert(tx.messages[0].messageNumber == MessageNumber::VAR_in_temp_external_f);
+            assert(tx.messages[0].value == 0x7FFF);
+            assert(rx.sa.to_string() == address && rx.da.to_string() == "50.00.00");
+            assert(rx.command.dataType == DataType::Response && rx.messages.size() == 1);
+            assert(rx.command.packetNumber == tx.command.packetNumber);
+            assert(rx.messages[0].messageNumber == MessageNumber::VAR_in_temp_external_f);
+            assert(rx.messages[0].value == value);
+        };
+        check_exchange(first_tx, first_rx, held);
+        check_exchange(second_tx, second_rx, restored);
+        assert(first_tx.command.packetNumber != second_tx.command.packetNumber);
+        assert(held != restored);
+        assert(first_rx_ms > 0 && first_rx_ms < 1000);
+        assert(first_rx_ms < second_tx_ms && second_tx_ms < second_rx_ms);
+        Packet report;
+        if (report_ms >= 0)
+        {
+            ++frames;
+            assert(first_rx_ms < report_ms && report_ms < second_tx_ms);
+            report = raw_packet(report_hex.c_str());
+            assert(report.sa.to_string() == address && report.command.dataType == DataType::Notification);
+            assert(any_of(report.messages.begin(), report.messages.end(), [&](const MessageSet &m) {
+                return m.messageNumber == MessageNumber::VAR_in_temp_external_f && m.value == restored;
+            }));
+        }
+        else
+            assert(report_hex == "-");
+
+        for (bool retry : {false, true})
+        {
+            // Synthetic precondition only: the excerpts begin at release, not at the
+            // original normal write. The first old-value Response is captured evidence.
+            Fixture f(0, Mode::Heat, true, retry, address);
+            // Fresh pre-arm samples establish the synthetic held temperature without
+            // altering the production step guard (the capture starts at release).
+            f.model.receive_sample(24.0f);
+            f.model.receive_sample(held / 10.0f);
+            f.send(held / 10.0f);
+            align_capture_sequence(first_tx);
+            f.model.enable(false);
+            f.model.update();
+            f.target.deliver();
+            assert(f.target.sent.size() == 2 && f.target.sent.back().encode() == hex_to_bytes(first_tx_hex));
+            const uint32_t sent_at = f.target.now;
+            f.target.now = sent_at + first_rx_ms;
+            f.model.observe(first_rx);
+            assert(string(f.model.state().release_status) == "response_received_unverified");
+            if (report_ms >= 0)
+            {
+                f.target.now = sent_at + report_ms;
+                f.model.observe(report);
+                assert(std::fabs(f.model.state().external_reported - restored / 10.0f) < 0.01f);
+            }
+            else
+                assert(std::isnan(f.model.state().external_reported)); // No Notification in this excerpt.
+
+            // The second TX belongs to the separate YAML experiment. The PR must
+            // not emit it after a correlated first Response; its unmatched reply
+            // must not restart the session or upgrade the release to verified.
+            f.target.now = sent_at + second_tx_ms;
+            f.model.update();
+            assert(f.target.pending.empty() && f.target.sent.size() == 2);
+            f.target.now = sent_at + second_rx_ms;
+            f.model.observe(second_rx);
+            f.target.now = sent_at + 2 * f.model.options.response_timeout + 1000;
+            f.model.update();
+            assert(f.target.pending.empty() && f.target.sent.size() == 2);
+            assert(string(f.model.state().release_status) == "response_received_unverified");
+            assert(!f.model.state().enabled && !f.model.state().reported_match && !f.model.state().external_reported_match);
+            assert(f.model.status_text().find("last_verification=none") != string::npos);
+        }
+    }
+    assert(input.eof());
+    assert(excerpts == 2 && frames == 9);
+}
+
 static void release_retry_ignores_outdoor_burst()
 {
     // Missing Response traces were from a separate YAML sender, not release writes.
@@ -1390,6 +1488,7 @@ int main()
         {"release retry guards and reboot", release_retry_guard_failures_are_terminal},
         {"Lukas raw release frames and debug correlation", release_raw_replay_and_debug_correlation},
         {"Lukas supervised 6753db2 raw transactions (56 writes, 6 releases)", lukas_supervised_log_transactions},
+        {"Andreas raw release excerpts (two units, nine frames)", andreas_release_log_transactions},
         {"outdoor burst replay and successful guarded retry", release_retry_ignores_outdoor_burst},
         {"Andreas four CSV fixtures and strict/alternative verification", andreas_csv_snapshots},
         {"alternative requires exact response and subsequent readback", alternative_requires_fresh_notification_and_echo},
